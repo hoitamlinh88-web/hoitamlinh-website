@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tin nhắn hội viên - Hội Tâm Linh</title>
-  <link rel="stylesheet" href="assets/site.css?v=20261201b">
+  <link rel="stylesheet" href="assets/site.css?v=20261201c">
 </head>
 <body class="admin-body">
   <div class="admin-topbar">
@@ -154,9 +154,10 @@
               <div class="ai-logo-fields">
                 <label>Vị trí
                   <select id="ai-logo-position">
+                    <option value="auto" selected>Tự động (chỗ trống, cân đối)</option>
                     <option value="top-center">Giữa phía trên</option>
                     <option value="top-left">Góc trên trái</option>
-                    <option value="top-right" selected>Góc trên phải</option>
+                    <option value="top-right">Góc trên phải</option>
                     <option value="bottom-left">Góc dưới trái</option>
                     <option value="bottom-center">Giữa phía dưới</option>
                     <option value="bottom-right">Góc dưới phải</option>
@@ -170,7 +171,7 @@
                   </select>
                 </label>
               </div>
-              <small>Dùng logo thật của Hội, AI không tự vẽ logo. Đổi vị trí hay cỡ logo không cần tạo lại ảnh.</small>
+              <small>Dùng logo thật của Hội, AI không tự vẽ logo. AI được dặn chừa chỗ trống; web tự kiểm tra để logo không đè lên chữ hay hình, cách lề đều. Đổi vị trí hay cỡ logo không cần tạo lại ảnh.</small>
             </fieldset>
             <button class="button primary ai-image-generate" id="ai-image-generate" type="submit">Tạo ảnh</button>
             <p class="ai-image-status" id="ai-image-status" role="status" hidden></p>
@@ -201,6 +202,6 @@
       <div class="editor-notice" id="message-notice" role="status" hidden></div>
     </main>
   </div>
-  <script type="module" src="assets/messaging.js?v=20261201b"></script>
+  <script type="module" src="assets/messaging.js?v=20261201c"></script>
 </body>
 </html>
