@@ -490,43 +490,83 @@ logoImage.src = 'assets/logo-hoi-tam-linh.png';
 let aiLogoRect = null; // where the real logo sits in the AI image (source pixels), null = no logo
 let aiLogoWarning = '';
 let aiLogoFound = null; // where the AI actually drew the logo (source pixels)
-let aiContact = false; // address + phone strip drawn at the bottom of this image
+let aiPanelRect = null; // where the address panel sits in the AI image (source pixels), null = none
+let aiPanelFound = null;
 
-// Bottom strip for the address and phone (same proportions at any pixel size).
-function contactBand(w, h) {
-  const font = Math.min(w * 0.034, h * 0.04);
-  return { font, height: Math.round(font * 3.7) };
+// Each generation gets a different design direction so two runs never look alike.
+const AI_STYLES = [
+  ['elegant minimalist layout with generous calm space and fine gold line art', 'tối giản thanh lịch'],
+  ['rich traditional Vietnamese temple style with ornate borders and lanterns', 'đình chùa truyền thống'],
+  ['soft watercolor painting with gentle washes of color', 'tranh màu nước'],
+  ['modern clean graphic design with bold geometric shapes and strong typography', 'hiện đại, hình khối'],
+  ['luminous evening scene with candles and warm glowing light', 'buổi tối, ánh nến'],
+  ['airy sunrise scene with a pastel sky and soft light rays', 'bình minh nhẹ nhàng'],
+  ['classic invitation card with an ornamental frame and centered text', 'thiệp mời cổ điển'],
+  ['nature theme with a lotus pond, leaves and flowing water', 'thiên nhiên, hồ sen'],
+  ['layered paper-cut illustration with depth and shadows', 'giấy cắt nhiều lớp'],
+  ['photographic golden-hour look with a soft bokeh background', 'ảnh chụp nắng chiều'],
+  ['East Asian ink-brush painting with subtle gold accents', 'tranh thủy mặc'],
+  ['festive seasonal theme that fits the occasion, with vibrant colors', 'rực rỡ theo mùa lễ']
+];
+let aiStyleIndex = -1;
+function nextAiStyle() {
+  let index;
+  do index = Math.floor(Math.random() * AI_STYLES.length); while (index === aiStyleIndex && AI_STYLES.length > 1);
+  aiStyleIndex = index;
+  return AI_STYLES[index];
 }
-function drawContact(ctx, w, h) {
-  const band = contactBand(w, h);
-  const top = h - band.height;
-  const shade = ctx.createLinearGradient(0, top - band.height * 0.5, 0, h);
-  shade.addColorStop(0, 'rgba(58,14,20,0)');
-  shade.addColorStop(0.35, 'rgba(58,14,20,0.62)');
-  shade.addColorStop(1, 'rgba(48,10,16,0.86)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, top - band.height * 0.5, w, band.height * 1.5);
-  ctx.strokeStyle = 'rgba(222,184,108,0.85)';
-  ctx.lineWidth = Math.max(1, band.font * 0.06);
+
+// Address + phone panel. It is part of the design (the AI puts the date and time right above it,
+// so it reads "at this time, at this address"); the web draws the exact text so it is never wrong.
+const PANEL_LINES = [`Tại ${HOI_ADDRESS}`, `Điện thoại: ${HOI_PHONE}`];
+const PANEL_FONT = 'Arial, Helvetica, sans-serif';
+function panelTextWidth(font) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `700 ${font}px ${PANEL_FONT}`;
+  const first = ctx.measureText(PANEL_LINES[0]).width;
+  ctx.font = `700 ${font * 0.88}px ${PANEL_FONT}`;
+  return Math.max(first, ctx.measureText(PANEL_LINES[1]).width);
+}
+function panelRectFor(crop, logo) {
+  const font = Math.min(crop.w * 0.03, crop.h * 0.034);
+  const h = Math.round(font * 3.3);
+  const w = Math.round(Math.min(crop.w * 0.88, panelTextWidth(font) + font * 2.4));
+  const x = Math.round(crop.x + (crop.w - w) / 2);
+  let y = Math.round(crop.y + crop.h * 0.9 - h);
+  // A logo placed low would collide: move the panel above it.
+  if (logo && logo.x < x + w && logo.x + logo.size > x && logo.y < y + h + font && logo.y + logo.size > y - font) {
+    y = Math.round(logo.y - font - h);
+  }
+  return { x, y, w, h };
+}
+function drawPanel(ctx, r) {
+  const font = r.h / 3.3;
+  ctx.save();
   ctx.beginPath();
-  ctx.moveTo(w * 0.3, top + band.font * 0.35);
-  ctx.lineTo(w * 0.7, top + band.font * 0.35);
+  ctx.roundRect(r.x, r.y, r.w, r.h, r.h * 0.22);
+  ctx.fillStyle = '#fbf3e1';
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, font * 0.12);
+  ctx.strokeStyle = '#c9a24a';
   ctx.stroke();
-  const lines = [HOI_ADDRESS, `Điện thoại: ${HOI_PHONE}`];
-  let size = band.font;
-  ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
-  const widest = Math.max(...lines.map(line => ctx.measureText(line).width));
-  if (widest > w * 0.9) size *= (w * 0.9) / widest;
-  ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+  let size = font;
+  const room = r.w - font * 1.6;
+  if (panelTextWidth(size) > room) size *= room / panelTextWidth(size);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fbf3e1';
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = size * 0.25;
-  ctx.fillText(lines[0], w / 2, top + band.font * 1.45);
-  ctx.fillStyle = '#f1d48f';
-  ctx.fillText(lines[1], w / 2, top + band.font * 2.75);
-  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#6b1d2a';
+  ctx.font = `700 ${size}px ${PANEL_FONT}`;
+  ctx.fillText(PANEL_LINES[0], r.x + r.w / 2, r.y + r.h * 0.36);
+  ctx.fillStyle = '#7a4a10';
+  ctx.font = `700 ${size * 0.88}px ${PANEL_FONT}`;
+  ctx.fillText(PANEL_LINES[1], r.x + r.w / 2, r.y + r.h * 0.69);
+  ctx.restore();
+}
+function panelArt(w, h) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w)); canvas.height = Math.max(1, Math.round(h));
+  drawPanel(canvas.getContext('2d'), { x: 1, y: 1, w: canvas.width - 2, h: canvas.height - 2 });
+  return canvas;
 }
 
 // The logo file has a white square background. Flood-fill the white from the four corners
@@ -590,49 +630,52 @@ function logoRectFor(crop) {
   const margin = Math.round(short * 0.05);
   const [vertical, horizontal] = aiLogoPosition.value.split('-');
   const x = horizontal === 'left' ? crop.x + margin : horizontal === 'right' ? crop.x + crop.w - size - margin : crop.x + (crop.w - size) / 2;
-  const strip = aiContactOn.checked ? contactBand(crop.w, crop.h).height : 0; // stay above the contact strip
-  const y = vertical === 'top' ? crop.y + margin : crop.y + crop.h - strip - size - margin;
+  const y = vertical === 'top' ? crop.y + margin : crop.y + crop.h - size - margin;
   return { x: Math.round(x), y: Math.round(y), size };
 }
 
-// Transparent picture with only the real logo on it: the AI paints the transparent part
-// and designs around the logo.
-function logoReference(preset, rect) {
+// Transparent picture with only the real logo and/or the address panel on it: the AI paints the
+// transparent part and designs around them.
+function buildReference(preset, logo, panel) {
   const [w, h] = preset.size.split('x').map(Number);
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
-  canvas.getContext('2d').drawImage(roundLogo(), rect.x, rect.y, rect.size, rect.size);
+  const ctx = canvas.getContext('2d');
+  if (logo) ctx.drawImage(roundLogo(), logo.x, logo.y, logo.size, logo.size);
+  if (panel) drawPanel(ctx, panel);
   return canvas.toDataURL('image/png').split(',')[1];
 }
 
-function aiPrompt(prompt, preset) {
-  const notes = [`Format: ${preset.label}. Keep every important element and all text well inside the frame, away from the edges, because the edges may be trimmed.`];
+function aiPrompt(prompt, preset, style) {
+  const notes = [
+    `Design direction for this version: ${style}. Follow it unless the description above asks for a specific style. Make a fresh, original composition: vary the layout, color palette and imagery instead of a predictable template.`,
+    `Format: ${preset.label}. Keep every important element and all text well inside the frame, away from the edges, because the edges may be trimmed.`
+  ];
+  const parts = [];
+  if (aiLogoOn.checked) parts.push(`the organization's real round logo (maroon and cream badge) in the ${LOGO_PLACE[aiLogoPosition.value]}`);
+  if (aiContactOn.checked) parts.push('a cream information panel with the address and phone number in the lower part');
+  if (parts.length) notes.push(`The input image is transparent except for ${parts.join(' and ')}. Design the whole image around ${parts.length > 1 ? 'them' : 'it'}.`);
   if (aiLogoOn.checked) {
-    const area = LOGO_PLACE[aiLogoPosition.value];
-    notes.push(`The input image is transparent except for the organization's real round logo (maroon and cream badge) in the ${area}. Design the whole image around it.`);
     notes.push('Keep that logo EXACTLY as it is: same position, same size, same colors and lettering. Never redraw, restyle, crop, cover or move it, and do not add any other logo, seal, emblem or badge anywhere.');
-    notes.push("Make the logo feel like a natural, intentional part of the design: harmonize the color palette with the logo's deep maroon, cream and warm gold, and let it sit on a calm area of the background, optionally with a soft glow, gentle light rays or a thin elegant ring that matches the style.");
-    notes.push('Keep all text and other elements clear of the logo with comfortable spacing, and make the layout balanced around it.');
+    notes.push('Make the logo feel like a natural, intentional part of the design: choose colors that look good with it and let it sit on a calm area, optionally with a soft glow, halo or a thin ring that matches the style.');
   }
   if (aiContactOn.checked) {
-    // The strip sits at the bottom of the kept area; count the trimmed edge too, plus spare room.
-    const [w, h] = preset.size.split('x').map(Number);
-    const crop = cropRect(w, h, preset.ratio);
-    const share = Math.round(((h - crop.y - crop.h) + contactBand(crop.w, crop.h).height) / h * 100) + 5;
-    notes.push(`Leave the bottom ${share}% of the frame as a calm, simple continuation of the background with NO text, numbers, icons or important details there: the address and phone number will be added in that strip afterwards. Do not write any address, phone number, website or contact details anywhere in the image.`);
+    notes.push('Keep the address panel EXACTLY as it is too: same position, size and text, never cover, restyle or move it. It is the event location: put the date and time line directly above the panel, close to it, so together they read "at this time, at this address". Frame the panel so it belongs to the design (for example a matching ribbon, glow or ornament around it). Do not write the address or phone number anywhere else.');
+  } else {
+    notes.push('Do not write any street address or phone number.');
   }
+  notes.push('Keep all text and other elements clear of these with comfortable spacing, and make the layout balanced.');
   return `${prompt}\n\n${notes.join(' ')}`;
 }
 
-// The AI keeps the logo but often redraws it a little bigger or shifted. Find where its copy
-// really is (search nearby positions and sizes, comparing only inside the round badge), so the
-// original logo can be laid exactly over it with no double outline.
-function findAiLogo(source, rect) {
-  const unit = 48 / rect.size; // work at a scale where the planned logo is 48 px
-  const pad = rect.size * 0.45;
-  const area = { x: Math.max(0, rect.x - pad), y: Math.max(0, rect.y - pad) };
-  area.w = Math.min(source.naturalWidth, rect.x + rect.size + pad) - area.x;
-  area.h = Math.min(source.naturalHeight, rect.y + rect.size + pad) - area.y;
+// The AI keeps the logo and panel but often redraws them a little bigger or shifted. Find where its
+// copy really is (search nearby positions and sizes, comparing only the solid pixels), so the
+// original can be laid exactly over it with no double outline.
+function findAiCopy(source, rect, artFor, { unitPx, padX, padY, scales }) {
+  const unit = unitPx / rect.h;
+  const area = { x: Math.max(0, rect.x - padX), y: Math.max(0, rect.y - padY) };
+  area.w = Math.min(source.naturalWidth, rect.x + rect.w + padX) - area.x;
+  area.h = Math.min(source.naturalHeight, rect.y + rect.h + padY) - area.y;
   const W = Math.round(area.w * unit), H = Math.round(area.h * unit);
   const view = document.createElement('canvas');
   view.width = W; view.height = H;
@@ -640,30 +683,40 @@ function findAiLogo(source, rect) {
   vctx.drawImage(source, area.x, area.y, area.w, area.h, 0, 0, W, H);
   const pixels = vctx.getImageData(0, 0, W, H).data;
   let best = { diff: Infinity };
-  for (let scale = 0.85; scale <= 1.36; scale += 0.05) {
-    const n = Math.round(48 * scale);
-    const t = document.createElement('canvas');
-    t.width = t.height = n;
-    const tctx = t.getContext('2d');
-    tctx.drawImage(roundLogo(), 0, 0, n, n);
-    const tpl = tctx.getImageData(0, 0, n, n).data;
+  for (const scale of scales) {
+    const tw = Math.round(rect.w * unit * scale), th = Math.round(rect.h * unit * scale);
+    if (tw > W || th > H || tw < 4 || th < 4) continue;
+    const art = artFor(tw, th);
+    const tpl = art.getContext('2d').getImageData(0, 0, tw, th).data;
     const points = [];
-    for (let i = 0; i < n * n; i += 2) if (tpl[i * 4 + 3] > 250) points.push(i);
-    for (let oy = 0; oy + n <= H; oy++) {
-      for (let ox = 0; ox + n <= W; ox++) {
+    for (let i = 0; i < tw * th; i += 2) if (tpl[i * 4 + 3] > 250) points.push(i);
+    if (!points.length) continue;
+    for (let oy = 0; oy + th <= H; oy++) {
+      for (let ox = 0; ox + tw <= W; ox++) {
         let total = 0;
+        const limit = best.diff * points.length * 3;
         for (const i of points) {
-          const tx = i % n, ty = (i - tx) / n;
+          const tx = i % tw, ty = (i - tx) / tw;
           const v = ((oy + ty) * W + ox + tx) * 4, q = i * 4;
           total += Math.abs(pixels[v] - tpl[q]) + Math.abs(pixels[v + 1] - tpl[q + 1]) + Math.abs(pixels[v + 2] - tpl[q + 2]);
-          if (total / (points.length * 3) > best.diff) break;
+          if (total > limit) break;
         }
         const diff = total / (points.length * 3);
-        if (diff < best.diff) best = { diff, x: area.x + ox / unit, y: area.y + oy / unit, size: n / unit };
+        if (diff < best.diff) best = { diff, x: area.x + ox / unit, y: area.y + oy / unit, w: tw / unit, h: th / unit };
       }
     }
   }
   return best;
+}
+const SCALES = (from, to) => { const list = []; for (let s = from; s <= to + 1e-9; s += 0.05) list.push(s); return list; };
+function findAiLogo(source, rect) {
+  const art = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(roundLogo(), 0, 0, w, h); return c; };
+  const best = findAiCopy(source, { x: rect.x, y: rect.y, w: rect.size, h: rect.size }, art,
+    { unitPx: 48, padX: rect.size * 0.45, padY: rect.size * 0.45, scales: SCALES(0.85, 1.35) });
+  return { ...best, size: best.w };
+}
+function findAiPanel(source, rect) {
+  return findAiCopy(source, rect, panelArt, { unitPx: 24, padX: rect.w * 0.12, padY: rect.h * 1.3, scales: SCALES(0.9, 1.2) });
 }
 
 // Crop the AI image to the chosen ratio, scale it, and put the exact original logo back on
@@ -673,23 +726,35 @@ async function composeAiImage() {
   const preset = AI_PRESETS[aiSourcePreset] || AI_PRESETS.square;
   const sw = aiSource.naturalWidth, sh = aiSource.naturalHeight;
   const crop = cropRect(sw, sh, preset.ratio);
-  let spot = null, found = false;
+  let spot = null, found = false, panel = null, panelFound = false;
   if (aiLogoRect) {
     await logoReady();
     if (!aiLogoFound) aiLogoFound = findAiLogo(aiSource, aiLogoRect);
     found = aiLogoFound.diff <= 55;
     spot = found ? aiLogoFound : aiLogoRect;
-    // The AI often draws the logo higher or lower than planned. Slide the kept area (instead of
-    // always cutting the center) so the whole logo stays inside it with a little breathing room.
+  }
+  if (aiPanelRect) {
+    if (!aiPanelFound) aiPanelFound = findAiPanel(aiSource, aiPanelRect);
+    panelFound = aiPanelFound.diff <= 60;
+    panel = panelFound ? aiPanelFound : aiPanelRect;
+  }
+  // The AI often draws things higher or lower than planned. Slide the kept area (instead of
+  // always cutting the center) so the whole logo and panel stay inside with a little room.
+  const keep = [spot && { x: spot.x, y: spot.y, w: spot.size, h: spot.size }, panel].filter(Boolean);
+  if (keep.length) {
     const room = Math.min(crop.w, crop.h) * 0.03;
-    const slide = (start, length, full, from, size) => {
+    const box = {
+      x: Math.min(...keep.map(r => r.x)), y: Math.min(...keep.map(r => r.y)),
+      r: Math.max(...keep.map(r => r.x + r.w)), b: Math.max(...keep.map(r => r.y + r.h))
+    };
+    const slide = (start, length, full, from, to) => {
       let value = start;
+      if (to + room > value + length) value = to + room - length;
       if (from - room < value) value = from - room;
-      if (from + size + room > value + length) value = from + size + room - length;
       return Math.max(0, Math.min(full - length, value));
     };
-    crop.x = slide(crop.x, crop.w, sw, spot.x, spot.size);
-    crop.y = slide(crop.y, crop.h, sh, spot.y, spot.size);
+    crop.x = slide(crop.x, crop.w, sw, box.x, box.r);
+    crop.y = slide(crop.y, crop.h, sh, box.y, box.b);
   }
   const scale = Math.max(1, preset.longSide / Math.max(crop.w, crop.h));
   const canvas = document.createElement('canvas');
@@ -706,9 +771,16 @@ async function composeAiImage() {
     const grow = found ? spot.size * 0.03 : 0;
     if (!found) aiLogoWarning = 'AI không giữ logo ở chỗ đã định, logo có thể che chữ hoặc hình. Nên bấm "Tạo lại".';
     ctx.drawImage(roundLogo(), (spot.x - grow / 2 - crop.x) * scale, (spot.y - grow / 2 - crop.y) * scale, (spot.size + grow) * scale, (spot.size + grow) * scale);
-    window.__aiLogoMatch = { planned: aiLogoRect, found: aiLogoFound, crop: { ...crop } };
   }
-  if (aiContact) drawContact(ctx, canvas.width, canvas.height);
+  if (panel) {
+    const grow = panelFound ? panel.h * 0.04 : 0;
+    if (!panelFound && !aiLogoWarning) aiLogoWarning = 'AI đổi chỗ khung địa chỉ, có thể bị đè. Nên bấm "Tạo lại".';
+    drawPanel(ctx, {
+      x: (panel.x - grow / 2 - crop.x) * scale, y: (panel.y - grow / 2 - crop.y) * scale,
+      w: (panel.w + grow) * scale, h: (panel.h + grow) * scale
+    });
+  }
+  window.__aiLogoMatch = { logo: { planned: aiLogoRect, found: aiLogoFound }, panel: { planned: aiPanelRect, found: aiPanelFound }, crop: { ...crop } };
 
   aiBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
   if (aiBlobUrl) URL.revokeObjectURL(aiBlobUrl);
@@ -747,7 +819,7 @@ function updateLogoControls() {
     : 'Đang tắt: ảnh không có logo';
   document.querySelector('#ai-contact-options').classList.toggle('is-off', !aiContactOn.checked);
   document.querySelector('#ai-contact-state').textContent = aiContactOn.checked
-    ? `Đang bật: ${HOI_ADDRESS} · ${HOI_PHONE}`
+    ? 'Đang bật: khung địa chỉ nằm trong thiết kế, ngay dưới ngày giờ'
     : 'Đang tắt: ảnh không có địa chỉ, số điện thoại';
 }
 updateLogoControls();
@@ -756,9 +828,10 @@ updateLogoControls();
   if (aiSource && aiSettings() !== aiSettingsUsed) setAiStatus('Đã đổi lựa chọn. Bấm "Tạo lại" để AI vẽ lại theo lựa chọn mới.');
 }));
 
+let aiStyleLabel = '';
 function showAiSize(canvas) {
   if (!canvas || !aiBlob) return;
-  const logo = (aiLogoRect ? ' Có logo Hội.' : ' Không có logo.') + (aiContact ? ' Có địa chỉ, SĐT.' : '');
+  const logo = (aiLogoRect ? ' Có logo Hội.' : ' Không có logo.') + (aiPanelRect ? ' Có địa chỉ, SĐT.' : '') + (aiStyleLabel ? ` Kiểu lần này: ${aiStyleLabel}.` : '');
   if (aiLogoWarning) return setAiStatus(`Xong! Ảnh ${canvas.width}×${canvas.height} px.${logo} Lưu ý: ${aiLogoWarning}`, 'error');
   setAiStatus(`Xong! Ảnh ${canvas.width}×${canvas.height} px, nặng ${Math.round(aiBlob.size / 1024)} KB.${logo} Không ưng thì sửa mô tả rồi bấm "Tạo lại".`, 'success');
 }
@@ -775,16 +848,18 @@ aiForm.addEventListener('submit', async event => {
   try {
     const presetKey = document.querySelector('#ai-image-size').value in AI_PRESETS ? document.querySelector('#ai-image-size').value : 'square';
     const settings = aiSettings();
-    let logoRect = null;
-    let reference;
+    const [gw, gh] = preset.size.split('x').map(Number);
+    const genCrop = cropRect(gw, gh, preset.ratio);
+    let logoRect = null, panelRect = null, reference;
     if (aiLogoOn.checked) {
       await logoReady();
-      const [w, h] = preset.size.split('x').map(Number);
-      logoRect = logoRectFor(cropRect(w, h, preset.ratio));
-      reference = logoReference(preset, logoRect);
+      logoRect = logoRectFor(genCrop);
     }
+    if (aiContactOn.checked) panelRect = panelRectFor(genCrop, logoRect);
+    if (logoRect || panelRect) reference = buildReference(preset, logoRect, panelRect);
+    const [style, styleLabel] = nextAiStyle();
     const { data, error } = await supabase.functions.invoke('generate-image', {
-      body: { prompt: aiPrompt(prompt, preset), size: preset.size, quality: document.querySelector('#ai-image-quality').value, reference }
+      body: { prompt: aiPrompt(prompt, preset, style), size: preset.size, quality: document.querySelector('#ai-image-quality').value, reference }
     });
     if (error) {
       let message = error.message;
@@ -799,7 +874,9 @@ aiForm.addEventListener('submit', async event => {
     const k = aiSource.naturalWidth / w;
     aiLogoRect = logoRect && { x: logoRect.x * k, y: logoRect.y * k, size: logoRect.size * k };
     aiLogoFound = null;
-    aiContact = aiContactOn.checked;
+    aiPanelRect = panelRect && { x: panelRect.x * k, y: panelRect.y * k, w: panelRect.w * k, h: panelRect.h * k };
+    aiPanelFound = null;
+    aiStyleLabel = styleLabel;
     const canvas = await composeAiImage();
     aiResult.hidden = false;
     showAiSize(canvas);
