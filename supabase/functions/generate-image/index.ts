@@ -30,7 +30,7 @@ const QUALITIES = ['low', 'medium', 'high'];
 
 // Errors that mean "try the next model" rather than "this request is bad".
 const missingModel = (message: string) => /does not exist|model_not_found|do not have access|must be verified/i.test(message);
-const rejectedOption = (message: string) => /unknown parameter|unrecognized|unsupported|invalid.*(output_format|output_compression|quality|size|input_fidelity)/i.test(message);
+const rejectedOption = (message: string) => /unknown parameter|unrecognized|unsupported|does not support|not supported|invalid.*(output_format|output_compression|quality|size|input_fidelity)/i.test(message);
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -100,6 +100,11 @@ Deno.serve(async req => {
   let modelErrors = '';
   for (const model of MODELS) {
     result = await callOpenAI(model, full);
+    if (!result.response!.ok && /input_fidelity/i.test(result.data?.error?.message || '')) {
+      // Newer models keep reference images faithful on their own and reject this option.
+      const { input_fidelity: _ignored, ...rest } = full;
+      result = await callOpenAI(model, rest);
+    }
     if (!result.response!.ok && rejectedOption(result.data?.error?.message || '')) {
       // This model rejects some options: retry once with only the basics.
       result = await callOpenAI(model, { prompt, size, quality, n: 1 });
