@@ -486,6 +486,7 @@ const logoImage = new Image();
 logoImage.src = 'assets/logo-hoi-tam-linh.png';
 let aiLogoRect = null; // where the real logo sits in the AI image (source pixels), null = no logo
 let aiLogoWarning = '';
+let aiLogoFound = null; // where the AI actually drew the logo (source pixels)
 
 // The logo file has a white square background. Flood-fill the white from the four corners
 // to transparent (the dark ring stops the fill), so only the round badge is used.
@@ -574,23 +575,46 @@ function aiPrompt(prompt, preset) {
   return `${prompt}\n\n${notes.join(' ')}`;
 }
 
-// How different the AI image is from the real logo where the logo should be (0 = identical).
-// A big difference means the AI painted something over the logo spot.
-function logoDifference(source, rect) {
-  const n = 48;
-  const a = document.createElement('canvas'); a.width = a.height = n;
-  const b = document.createElement('canvas'); b.width = b.height = n;
-  const actx = a.getContext('2d'), bctx = b.getContext('2d');
-  actx.drawImage(source, rect.x, rect.y, rect.size, rect.size, 0, 0, n, n);
-  bctx.drawImage(roundLogo(), 0, 0, n, n);
-  const da = actx.getImageData(0, 0, n, n).data, db = bctx.getImageData(0, 0, n, n).data;
-  let total = 0, count = 0;
-  for (let i = 0; i < da.length; i += 4) {
-    if (db[i + 3] < 250) continue; // only compare inside the round badge
-    total += Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]);
-    count += 3;
+// The AI keeps the logo but often redraws it a little bigger or shifted. Find where its copy
+// really is (search nearby positions and sizes, comparing only inside the round badge), so the
+// original logo can be laid exactly over it with no double outline.
+function findAiLogo(source, rect) {
+  const unit = 48 / rect.size; // work at a scale where the planned logo is 48 px
+  const pad = rect.size * 0.45;
+  const area = { x: Math.max(0, rect.x - pad), y: Math.max(0, rect.y - pad) };
+  area.w = Math.min(source.naturalWidth, rect.x + rect.size + pad) - area.x;
+  area.h = Math.min(source.naturalHeight, rect.y + rect.size + pad) - area.y;
+  const W = Math.round(area.w * unit), H = Math.round(area.h * unit);
+  const view = document.createElement('canvas');
+  view.width = W; view.height = H;
+  const vctx = view.getContext('2d');
+  vctx.drawImage(source, area.x, area.y, area.w, area.h, 0, 0, W, H);
+  const pixels = vctx.getImageData(0, 0, W, H).data;
+  let best = { diff: Infinity };
+  for (let scale = 0.85; scale <= 1.36; scale += 0.05) {
+    const n = Math.round(48 * scale);
+    const t = document.createElement('canvas');
+    t.width = t.height = n;
+    const tctx = t.getContext('2d');
+    tctx.drawImage(roundLogo(), 0, 0, n, n);
+    const tpl = tctx.getImageData(0, 0, n, n).data;
+    const points = [];
+    for (let i = 0; i < n * n; i += 2) if (tpl[i * 4 + 3] > 250) points.push(i);
+    for (let oy = 0; oy + n <= H; oy++) {
+      for (let ox = 0; ox + n <= W; ox++) {
+        let total = 0;
+        for (const i of points) {
+          const tx = i % n, ty = (i - tx) / n;
+          const v = ((oy + ty) * W + ox + tx) * 4, q = i * 4;
+          total += Math.abs(pixels[v] - tpl[q]) + Math.abs(pixels[v + 1] - tpl[q + 1]) + Math.abs(pixels[v + 2] - tpl[q + 2]);
+          if (total / (points.length * 3) > best.diff) break;
+        }
+        const diff = total / (points.length * 3);
+        if (diff < best.diff) best = { diff, x: area.x + ox / unit, y: area.y + oy / unit, size: n / unit };
+      }
+    }
   }
-  return count ? total / count : 0;
+  return best;
 }
 
 // Crop the AI image to the chosen ratio, scale it, and put the exact original logo back on
@@ -610,9 +634,15 @@ async function composeAiImage() {
   aiLogoWarning = '';
   if (aiLogoRect) {
     await logoReady();
-    const difference = logoDifference(aiSource, aiLogoRect);
-    if (difference > 70) aiLogoWarning = 'AI đã vẽ khác hẳn ở chỗ logo, có thể chữ hoặc hình bị logo che. Nên bấm "Tạo lại".';
-    ctx.drawImage(roundLogo(), (aiLogoRect.x - crop.x) * scale, (aiLogoRect.y - crop.y) * scale, aiLogoRect.size * scale, aiLogoRect.size * scale);
+    if (!aiLogoFound) aiLogoFound = findAiLogo(aiSource, aiLogoRect);
+    // Found the AI's copy: cover it exactly (a hair larger so no old edge peeks out).
+    // Not found: the AI moved or hid it, so use the planned spot and warn.
+    const found = aiLogoFound.diff <= 55;
+    const spot = found ? aiLogoFound : aiLogoRect;
+    const grow = found ? spot.size * 0.03 : 0;
+    if (!found) aiLogoWarning = 'AI không giữ logo ở chỗ đã định, logo có thể che chữ hoặc hình. Nên bấm "Tạo lại".';
+    ctx.drawImage(roundLogo(), (spot.x - grow / 2 - crop.x) * scale, (spot.y - grow / 2 - crop.y) * scale, (spot.size + grow) * scale, (spot.size + grow) * scale);
+    window.__aiLogoMatch = { planned: aiLogoRect, found: aiLogoFound };
   }
 
   aiBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
@@ -699,6 +729,7 @@ aiForm.addEventListener('submit', async event => {
     const [w] = preset.size.split('x').map(Number);
     const k = aiSource.naturalWidth / w;
     aiLogoRect = logoRect && { x: logoRect.x * k, y: logoRect.y * k, size: logoRect.size * k };
+    aiLogoFound = null;
     const canvas = await composeAiImage();
     aiResult.hidden = false;
     showAiSize(canvas);
