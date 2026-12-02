@@ -73,6 +73,7 @@
               <input id="campaign-image" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
               <small>JPEG, PNG, WebP hoặc GIF, tối đa 5 MB.</small>
               <button id="remove-campaign-image" type="button" hidden>Xóa hình</button>
+              <button id="open-ai-image" class="ai-image-open" type="button"><span aria-hidden="true">✨</span> Tạo ảnh bằng AI</button>
             </div>
             <p class="opt-out-note" id="opt-out-note" hidden>Dòng sau sẽ tự thêm vào cuối mỗi tin (Twilio bắt buộc): <strong>Hội Tâm Linh: Nhắn STOP để ngừng nhận tin. Reply STOP to opt out.</strong></p>
             <p class="message-hint">Không cần tự gõ cách ngừng nhận tin, hệ thống tự thêm. Nếu nội dung đã có chữ STOP thì không thêm nữa.</p>
@@ -111,6 +112,44 @@
         <div class="panel-heading"><div><h2>Chiến dịch đã tạo</h2><p>Bấm vào một chiến dịch để xem số nào đã tới máy, số nào bị lỗi.</p></div></div>
         <div id="campaign-list"><p class="empty-state">Chưa có chiến dịch.</p></div>
       </section>
+      <dialog class="ai-image-dialog" id="ai-image-dialog" aria-labelledby="ai-image-title">
+        <form method="dialog" id="ai-image-form">
+          <header class="ai-image-head">
+            <div><h2 id="ai-image-title">Tạo ảnh bằng AI</h2><small>Dùng OpenAI (ChatGPT). Mỗi lần tạo tốn một ít phí trên tài khoản OpenAI.</small></div>
+            <button type="button" class="campaign-detail-close" data-ai-close aria-label="Đóng">×</button>
+          </header>
+          <div class="ai-image-body">
+            <p class="ai-image-setup" id="ai-image-setup" hidden>Chưa cài OpenAI API key. Quản trị viên cần thêm secret <strong>OPENAI_API_KEY</strong> trong Supabase → Edge Functions → Secrets.</p>
+            <label for="ai-image-prompt">Mô tả hình muốn tạo</label>
+            <textarea id="ai-image-prompt" rows="4" maxlength="4000" placeholder="Ví dụ: Thiệp mừng Lễ Tạ Ơn ấm áp, bàn tiệc với gà tây và bí ngô, ánh nến vàng, có chữ &quot;Happy Thanksgiving&quot;" required></textarea>
+            <div class="ai-image-options">
+              <label>Khung hình
+                <select id="ai-image-size">
+                  <option value="1024x1024">Vuông (1:1)</option>
+                  <option value="1024x1536">Dọc (2:3), hợp điện thoại</option>
+                  <option value="1536x1024">Ngang (3:2)</option>
+                </select>
+              </label>
+              <label>Chất lượng
+                <select id="ai-image-quality">
+                  <option value="low">Nhanh (rẻ nhất)</option>
+                  <option value="medium" selected>Vừa</option>
+                  <option value="high">Đẹp nhất (đắt hơn)</option>
+                </select>
+              </label>
+            </div>
+            <button class="button primary ai-image-generate" id="ai-image-generate" type="submit">Tạo ảnh</button>
+            <p class="ai-image-status" id="ai-image-status" role="status" hidden></p>
+            <figure class="ai-image-result" id="ai-image-result" hidden>
+              <img id="ai-image-output" alt="Ảnh AI vừa tạo">
+              <figcaption>
+                <button class="button primary" type="button" id="ai-image-use">Dùng cho tin nhắn</button>
+                <a class="button secondary" id="ai-image-download" download>Tải về</a>
+              </figcaption>
+            </figure>
+          </div>
+        </form>
+      </dialog>
       <dialog class="campaign-detail" id="campaign-detail" aria-labelledby="campaign-detail-title">
         <header class="campaign-detail-head">
           <div><h2 id="campaign-detail-title">Chiến dịch</h2><small id="campaign-detail-meta"></small></div>
