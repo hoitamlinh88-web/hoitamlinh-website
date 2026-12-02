@@ -115,7 +115,7 @@
       <dialog class="ai-image-dialog" id="ai-image-dialog" aria-labelledby="ai-image-title">
         <form method="dialog" id="ai-image-form">
           <header class="ai-image-head">
-            <div><h2 id="ai-image-title">Tạo ảnh bằng AI</h2><small>Dùng OpenAI (ChatGPT). Mỗi lần tạo tốn một ít phí trên tài khoản OpenAI.</small></div>
+            <div><h2 id="ai-image-title">Tạo ảnh bằng AI</h2></div>
             <button type="button" class="campaign-detail-close" data-ai-close aria-label="Đóng">×</button>
           </header>
           <div class="ai-image-body">
@@ -123,11 +123,21 @@
             <label for="ai-image-prompt">Mô tả hình muốn tạo</label>
             <textarea id="ai-image-prompt" rows="4" maxlength="4000" placeholder="Ví dụ: Thiệp mừng Lễ Tạ Ơn ấm áp, bàn tiệc với gà tây và bí ngô, ánh nến vàng, có chữ &quot;Happy Thanksgiving&quot;" required></textarea>
             <div class="ai-image-options">
-              <label>Khung hình
+              <label>Khổ hình
                 <select id="ai-image-size">
-                  <option value="1024x1024">Vuông (1:1)</option>
-                  <option value="1024x1536">Dọc (2:3), hợp điện thoại</option>
-                  <option value="1536x1024">Ngang (3:2)</option>
+                  <optgroup label="Flyer / in ấn">
+                    <option value="letter-portrait">Flyer dọc, giấy Letter 8.5×11</option>
+                    <option value="letter-landscape">Flyer ngang, giấy Letter 11×8.5</option>
+                    <option value="poster">Poster dọc 18×24 (3:4)</option>
+                    <option value="card-portrait">Thiệp dọc 4×6</option>
+                    <option value="card-landscape">Thiệp ngang 6×4</option>
+                  </optgroup>
+                  <optgroup label="Điện thoại / mạng xã hội">
+                    <option value="square" selected>Vuông 1:1 (tin nhắn, Instagram)</option>
+                    <option value="story">Dọc 9:16 (màn hình điện thoại, Story)</option>
+                    <option value="portrait-45">Dọc 4:5 (bài đăng Facebook)</option>
+                    <option value="wide">Ngang 16:9 (ảnh bìa, màn chiếu)</option>
+                  </optgroup>
                 </select>
               </label>
               <label>Chất lượng
@@ -138,6 +148,30 @@
                 </select>
               </label>
             </div>
+            <fieldset class="ai-logo-options">
+              <legend><label class="ai-logo-toggle"><input type="checkbox" id="ai-logo-on" checked> Chèn logo Hội</label></legend>
+              <img src="assets/logo-hoi-tam-linh.png" alt="Logo Hội Tâm Linh" class="ai-logo-thumb">
+              <div class="ai-logo-fields">
+                <label>Vị trí
+                  <select id="ai-logo-position">
+                    <option value="top-center">Giữa phía trên</option>
+                    <option value="top-left">Góc trên trái</option>
+                    <option value="top-right" selected>Góc trên phải</option>
+                    <option value="bottom-left">Góc dưới trái</option>
+                    <option value="bottom-center">Giữa phía dưới</option>
+                    <option value="bottom-right">Góc dưới phải</option>
+                  </select>
+                </label>
+                <label>Cỡ logo
+                  <select id="ai-logo-size">
+                    <option value="0.13">Nhỏ</option>
+                    <option value="0.18" selected>Vừa</option>
+                    <option value="0.25">Lớn</option>
+                  </select>
+                </label>
+              </div>
+              <small>Dùng logo thật của Hội, AI không tự vẽ logo. Đổi vị trí hay cỡ logo không cần tạo lại ảnh.</small>
+            </fieldset>
             <button class="button primary ai-image-generate" id="ai-image-generate" type="submit">Tạo ảnh</button>
             <p class="ai-image-status" id="ai-image-status" role="status" hidden></p>
             <figure class="ai-image-result" id="ai-image-result" hidden>
