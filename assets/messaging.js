@@ -734,7 +734,7 @@ async function composeAiImage() {
   if (aiLogoRect) {
     await logoReady();
     if (!aiLogoFound) aiLogoFound = findAiLogo(aiSource, aiLogoRect);
-    found = aiLogoFound.diff <= 55;
+    found = aiLogoFound.diff <= 80;
     spot = found ? aiLogoFound : aiLogoRect;
   }
   if (aiPanelRect) {
