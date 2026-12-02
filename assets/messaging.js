@@ -500,7 +500,7 @@ aiForm.addEventListener('submit', async event => {
     aiBlobUrl = URL.createObjectURL(aiBlob);
     aiOutput.src = aiBlobUrl;
     aiDownload.href = aiBlobUrl;
-    aiDownload.download = `hoi-tam-linh-ai-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`;
+    aiDownload.download = `hoi-tam-linh-ai-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.${aiBlob.type === 'image/png' ? 'png' : 'jpg'}`;
     aiResult.hidden = false;
     setAiStatus(`Xong! Ảnh nặng ${Math.round(aiBlob.size / 1024)} KB. Không ưng thì sửa mô tả rồi bấm "Tạo lại".`, 'success');
     aiGenerate.textContent = 'Tạo lại';
