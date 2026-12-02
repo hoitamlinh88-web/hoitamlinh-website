@@ -449,3 +449,76 @@ async function updateInboxBadge() {
   document.querySelectorAll('[data-inbox-badge]').forEach(badge => { badge.textContent = count || ''; badge.hidden = !count; });
 }
 updateInboxBadge().catch(() => {});
+
+// ---------- AI image (OpenAI, via the generate-image Edge Function) ----------
+const aiDialog = document.querySelector('#ai-image-dialog');
+const aiForm = document.querySelector('#ai-image-form');
+const aiStatus = document.querySelector('#ai-image-status');
+const aiResult = document.querySelector('#ai-image-result');
+const aiOutput = document.querySelector('#ai-image-output');
+const aiDownload = document.querySelector('#ai-image-download');
+const aiGenerate = document.querySelector('#ai-image-generate');
+let aiBlob = null;
+let aiBlobUrl = '';
+
+function setAiStatus(message, type = 'info') {
+  aiStatus.textContent = message;
+  aiStatus.className = `ai-image-status is-${type}`;
+  aiStatus.hidden = !message;
+}
+
+document.querySelector('#open-ai-image').addEventListener('click', async () => {
+  aiDialog.showModal();
+  document.querySelector('#ai-image-prompt').focus();
+  if (access.preview) return;
+  const { data } = await supabase.functions.invoke('generate-image', { body: { action: 'status' } });
+  document.querySelector('#ai-image-setup').hidden = Boolean(data?.configured);
+});
+aiDialog.querySelectorAll('[data-ai-close]').forEach(button => button.addEventListener('click', () => aiDialog.close()));
+aiDialog.addEventListener('click', event => { if (event.target === aiDialog && !aiGenerate.disabled) aiDialog.close(); });
+
+aiForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const prompt = document.querySelector('#ai-image-prompt').value.trim();
+  if (!prompt) return setAiStatus('Vui lòng mô tả hình muốn tạo.', 'error');
+  if (access.preview) return setAiStatus('Bản xem trước: không tạo ảnh thật.', 'error');
+  aiGenerate.disabled = true;
+  aiGenerate.textContent = 'Đang tạo ảnh...';
+  setAiStatus('AI đang vẽ, thường mất 15–60 giây. Vui lòng đợi, đừng đóng hộp này.');
+  try {
+    const { data, error } = await supabase.functions.invoke('generate-image', {
+      body: { prompt, size: document.querySelector('#ai-image-size').value, quality: document.querySelector('#ai-image-quality').value }
+    });
+    if (error) {
+      let message = error.message;
+      try { message = (await error.context.json()).error || message; } catch { /* keep default */ }
+      throw new Error(message);
+    }
+    const bytes = Uint8Array.from(atob(data.image), character => character.charCodeAt(0));
+    aiBlob = new Blob([bytes], { type: data.mime || 'image/jpeg' });
+    if (aiBlobUrl) URL.revokeObjectURL(aiBlobUrl);
+    aiBlobUrl = URL.createObjectURL(aiBlob);
+    aiOutput.src = aiBlobUrl;
+    aiDownload.href = aiBlobUrl;
+    aiDownload.download = `hoi-tam-linh-ai-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`;
+    aiResult.hidden = false;
+    setAiStatus(`Xong! Ảnh nặng ${Math.round(aiBlob.size / 1024)} KB. Không ưng thì sửa mô tả rồi bấm "Tạo lại".`, 'success');
+    aiGenerate.textContent = 'Tạo lại';
+  } catch (error) {
+    setAiStatus(error.message || 'Không tạo được ảnh.', 'error');
+    aiGenerate.textContent = aiResult.hidden ? 'Tạo ảnh' : 'Tạo lại';
+  } finally {
+    aiGenerate.disabled = false;
+  }
+});
+
+document.querySelector('#ai-image-use').addEventListener('click', () => {
+  if (!aiBlob) return;
+  const file = new File([aiBlob], aiDownload.download || 'hoi-tam-linh-ai.jpg', { type: aiBlob.type });
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  campaignImageInput.files = transfer.files;
+  campaignImageInput.dispatchEvent(new Event('change'));
+  aiDialog.close();
+  showNotice('Đã gắn ảnh AI vào tin nhắn.');
+});
