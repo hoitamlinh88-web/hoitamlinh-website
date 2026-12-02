@@ -485,6 +485,41 @@ const aiLogoSize = document.querySelector('#ai-logo-size');
 const logoImage = new Image();
 logoImage.src = 'assets/logo-hoi-tam-linh.png';
 
+// The logo file has a white square background. Flood-fill the white from the four corners
+// to transparent (the dark ring stops the fill), so only the round badge is stamped.
+let cutLogo = null;
+function roundLogo() {
+  if (cutLogo) return cutLogo;
+  const w = logoImage.naturalWidth, h = logoImage.naturalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(logoImage, 0, 0);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const light = i => d[i + 3] === 0 || Math.min(d[i], d[i + 1], d[i + 2]) > 200;
+  const seen = new Uint8Array(w * h);
+  const stack = [0, w - 1, (h - 1) * w, h * w - 1];
+  while (stack.length) {
+    const p = stack.pop();
+    if (seen[p]) continue;
+    seen[p] = 1;
+    const i = p * 4;
+    if (!light(i)) continue;
+    // Fade the near-white edge pixels instead of cutting them hard.
+    const lightness = Math.min(d[i], d[i + 1], d[i + 2]);
+    d[i + 3] = lightness > 235 ? 0 : Math.round(d[i + 3] * (235 - lightness) / 35);
+    const x = p % w, y = (p - x) / w;
+    if (x > 0) stack.push(p - 1);
+    if (x < w - 1) stack.push(p + 1);
+    if (y > 0) stack.push(p - w);
+    if (y < h - 1) stack.push(p + w);
+  }
+  ctx.putImageData(img, 0, 0);
+  cutLogo = canvas;
+  return cutLogo;
+}
+
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const image = new Image();
@@ -531,7 +566,7 @@ async function composeAiImage() {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
       ctx.shadowBlur = size * 0.06;
       ctx.shadowOffsetY = size * 0.015;
-      ctx.drawImage(logoImage, x, y, size, size * (logoImage.naturalHeight / logoImage.naturalWidth));
+      ctx.drawImage(roundLogo(), x, y, size, size * (logoImage.naturalHeight / logoImage.naturalWidth));
       ctx.restore();
     }
   }
