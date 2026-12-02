@@ -615,7 +615,11 @@ function aiPrompt(prompt, preset) {
     notes.push('Keep all text and other elements clear of the logo with comfortable spacing, and make the layout balanced around it.');
   }
   if (aiContactOn.checked) {
-    notes.push('Leave the bottom 13% of the frame as a calm, simple continuation of the background with NO text, numbers, icons or important details there: the address and phone number will be added in that strip afterwards. Do not write any address, phone number, website or contact details anywhere in the image.');
+    // The strip sits at the bottom of the kept area; count the trimmed edge too, plus spare room.
+    const [w, h] = preset.size.split('x').map(Number);
+    const crop = cropRect(w, h, preset.ratio);
+    const share = Math.round(((h - crop.y - crop.h) + contactBand(crop.w, crop.h).height) / h * 100) + 5;
+    notes.push(`Leave the bottom ${share}% of the frame as a calm, simple continuation of the background with NO text, numbers, icons or important details there: the address and phone number will be added in that strip afterwards. Do not write any address, phone number, website or contact details anywhere in the image.`);
   }
   return `${prompt}\n\n${notes.join(' ')}`;
 }
@@ -667,7 +671,26 @@ function findAiLogo(source, rect) {
 async function composeAiImage() {
   if (!aiSource) return;
   const preset = AI_PRESETS[aiSourcePreset] || AI_PRESETS.square;
-  const crop = cropRect(aiSource.naturalWidth, aiSource.naturalHeight, preset.ratio);
+  const sw = aiSource.naturalWidth, sh = aiSource.naturalHeight;
+  const crop = cropRect(sw, sh, preset.ratio);
+  let spot = null, found = false;
+  if (aiLogoRect) {
+    await logoReady();
+    if (!aiLogoFound) aiLogoFound = findAiLogo(aiSource, aiLogoRect);
+    found = aiLogoFound.diff <= 55;
+    spot = found ? aiLogoFound : aiLogoRect;
+    // The AI often draws the logo higher or lower than planned. Slide the kept area (instead of
+    // always cutting the center) so the whole logo stays inside it with a little breathing room.
+    const room = Math.min(crop.w, crop.h) * 0.03;
+    const slide = (start, length, full, from, size) => {
+      let value = start;
+      if (from - room < value) value = from - room;
+      if (from + size + room > value + length) value = from + size + room - length;
+      return Math.max(0, Math.min(full - length, value));
+    };
+    crop.x = slide(crop.x, crop.w, sw, spot.x, spot.size);
+    crop.y = slide(crop.y, crop.h, sh, spot.y, spot.size);
+  }
   const scale = Math.max(1, preset.longSide / Math.max(crop.w, crop.h));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(crop.w * scale);
@@ -677,17 +700,13 @@ async function composeAiImage() {
   ctx.drawImage(aiSource, crop.x, crop.y, crop.w, crop.h, 0, 0, canvas.width, canvas.height);
 
   aiLogoWarning = '';
-  if (aiLogoRect) {
-    await logoReady();
-    if (!aiLogoFound) aiLogoFound = findAiLogo(aiSource, aiLogoRect);
+  if (spot) {
     // Found the AI's copy: cover it exactly (a hair larger so no old edge peeks out).
     // Not found: the AI moved or hid it, so use the planned spot and warn.
-    const found = aiLogoFound.diff <= 55;
-    const spot = found ? aiLogoFound : aiLogoRect;
     const grow = found ? spot.size * 0.03 : 0;
     if (!found) aiLogoWarning = 'AI không giữ logo ở chỗ đã định, logo có thể che chữ hoặc hình. Nên bấm "Tạo lại".';
     ctx.drawImage(roundLogo(), (spot.x - grow / 2 - crop.x) * scale, (spot.y - grow / 2 - crop.y) * scale, (spot.size + grow) * scale, (spot.size + grow) * scale);
-    window.__aiLogoMatch = { planned: aiLogoRect, found: aiLogoFound };
+    window.__aiLogoMatch = { planned: aiLogoRect, found: aiLogoFound, crop: { ...crop } };
   }
   if (aiContact) drawContact(ctx, canvas.width, canvas.height);
 
