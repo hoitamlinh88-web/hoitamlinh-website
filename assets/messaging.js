@@ -637,13 +637,15 @@ function logoRectFor(crop) {
   return { x: Math.round(x), y: Math.round(y), size };
 }
 
-// Transparent picture with only the real logo and/or the address panel on it: the AI paints the
-// transparent part and designs around them.
+// Plain placeholder picture with only the real logo and/or the address panel on it: the AI replaces
+// the plain part with the design. (Not transparent: the AI then paints a checkerboard.)
 function buildReference(preset, logo, panel) {
   const [w, h] = preset.size.split('x').map(Number);
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#9a9a9a';
+  ctx.fillRect(0, 0, w, h);
   if (logo) ctx.drawImage(roundLogo(), logo.x, logo.y, logo.size, logo.size);
   if (panel) drawPanel(ctx, panel);
   return canvas.toDataURL('image/png').split(',')[1];
@@ -657,7 +659,7 @@ function aiPrompt(prompt, preset, style, eventTime) {
   const parts = [];
   if (aiLogoOn.checked) parts.push(`the organization's real round logo (maroon and cream badge) in the ${LOGO_PLACE[aiLogoPosition.value]}`);
   if (aiContactOn.checked) parts.push('a cream information panel with the address and phone number in the lower part');
-  if (parts.length) notes.push(`The input image is transparent except for ${parts.join(' and ')}. Design the whole image around ${parts.length > 1 ? 'them' : 'it'}.`);
+  if (parts.length) notes.push(`The input image is only a flat gray placeholder with ${parts.join(' and ')}. Replace ALL of the flat gray with a complete, full-bleed design (no gray, no empty areas, no checkerboard or transparency pattern) and design it around ${parts.length > 1 ? 'them' : 'it'}.`);
   if (aiLogoOn.checked) {
     notes.push('Keep that logo EXACTLY as it is: same position, same size, same colors and lettering. Never redraw, restyle, crop, cover or move it, and do not add any other logo, seal, emblem or badge anywhere.');
     notes.push('Make the logo feel like a natural, intentional part of the design: choose colors that look good with it and let it sit on a calm area, optionally with a soft glow, halo or a thin ring that matches the style.');
