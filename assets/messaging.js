@@ -612,7 +612,8 @@ function pickLogoSpot(canvas) {
     for (const key of order) {
       const spot = place(key, Math.round(short * base * factor));
       // Prefer centered spots and the chosen size; only move/shrink when it is clearly calmer.
-      const rank = spot.score * (key.endsWith('center') ? 1 : 1.25) * (1 + (1 - factor) * 1.5);
+      // Below ~4 a spot is simply clean; clean spots tie, so the centered one wins.
+      const rank = Math.max(spot.score, 4) * (key.endsWith('center') ? 1 : 1.25) * (1 + (1 - factor) * 1.5);
       if (!best || rank < best.rank) best = { ...spot, rank };
     }
     if (best.score <= LOGO_BUSY * 0.6) break; // already a clean spot at this size
