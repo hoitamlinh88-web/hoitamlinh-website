@@ -527,12 +527,15 @@ function panelTextWidth(font) {
   ctx.font = `700 ${font * 0.88}px ${PANEL_FONT}`;
   return Math.max(first, ctx.measureText(PANEL_LINES[1]).width);
 }
-function panelRectFor(crop, logo) {
+// A time in the description (6g chiều, 18:00, 7pm, lúc...) means an event: the address goes in the
+// middle of the flyer right under the date and time. Otherwise it sits near the bottom.
+const hasEventTime = text => /\d{1,2}\s*(giờ|g|h)(?![a-z])|\d{1,2}:\d{2}|\d\s*(am|pm)(?![a-z])|(^|[^a-zà-ỹ])lúc(?![a-zà-ỹ])/i.test(text);
+function panelRectFor(crop, logo, eventTime) {
   const font = Math.min(crop.w * 0.03, crop.h * 0.034);
   const h = Math.round(font * 3.3);
   const w = Math.round(Math.min(crop.w * 0.88, panelTextWidth(font) + font * 2.4));
   const x = Math.round(crop.x + (crop.w - w) / 2);
-  let y = Math.round(crop.y + crop.h * 0.9 - h);
+  let y = Math.round(eventTime ? crop.y + crop.h * 0.6 : crop.y + crop.h * 0.9 - h);
   // A logo placed low would collide: move the panel above it.
   if (logo && logo.x < x + w && logo.x + logo.size > x && logo.y < y + h + font && logo.y + logo.size > y - font) {
     y = Math.round(logo.y - font - h);
@@ -646,7 +649,7 @@ function buildReference(preset, logo, panel) {
   return canvas.toDataURL('image/png').split(',')[1];
 }
 
-function aiPrompt(prompt, preset, style) {
+function aiPrompt(prompt, preset, style, eventTime) {
   const notes = [
     `Design direction for this version: ${style}. Follow it unless the description above asks for a specific style. Make a fresh, original composition: vary the layout, color palette and imagery instead of a predictable template.`,
     `Format: ${preset.label}. Keep every important element and all text well inside the frame, away from the edges, because the edges may be trimmed.`
@@ -660,7 +663,8 @@ function aiPrompt(prompt, preset, style) {
     notes.push('Make the logo feel like a natural, intentional part of the design: choose colors that look good with it and let it sit on a calm area, optionally with a soft glow, halo or a thin ring that matches the style.');
   }
   if (aiContactOn.checked) {
-    notes.push('Keep the address panel EXACTLY as it is too: same position, size and text, never cover, restyle or move it. It is the event location: put the date and time line directly above the panel, close to it, so together they read "at this time, at this address". Frame the panel so it belongs to the design (for example a matching ribbon, glow or ornament around it). Do not write the address or phone number anywhere else.');
+    notes.push('Keep the address panel EXACTLY as it is too: same position, size and text, never cover, restyle or move it. Frame it so it belongs to the design (for example a matching ribbon, glow or ornament around it). Do not write the address or phone number anywhere else.');
+    if (eventTime) notes.push('The panel is the event location. Layout from top to bottom: title, then the date and time written IMMEDIATELY above the panel (touching distance, nothing in between), then the panel, so the date, time and address read as one block: "on this day, at this time, at this address". Put any other notes and decorative imagery below the panel or around the title, never between the time and the panel.');
   } else {
     notes.push('Do not write any street address or phone number.');
   }
@@ -855,11 +859,12 @@ aiForm.addEventListener('submit', async event => {
       await logoReady();
       logoRect = logoRectFor(genCrop);
     }
-    if (aiContactOn.checked) panelRect = panelRectFor(genCrop, logoRect);
+    const eventTime = hasEventTime(prompt);
+    if (aiContactOn.checked) panelRect = panelRectFor(genCrop, logoRect, eventTime);
     if (logoRect || panelRect) reference = buildReference(preset, logoRect, panelRect);
     const [style, styleLabel] = nextAiStyle();
     const { data, error } = await supabase.functions.invoke('generate-image', {
-      body: { prompt: aiPrompt(prompt, preset, style), size: preset.size, quality: document.querySelector('#ai-image-quality').value, reference }
+      body: { prompt: aiPrompt(prompt, preset, style, eventTime), size: preset.size, quality: document.querySelector('#ai-image-quality').value, reference }
     });
     if (error) {
       let message = error.message;
