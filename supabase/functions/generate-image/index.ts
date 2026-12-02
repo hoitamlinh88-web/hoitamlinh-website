@@ -1,6 +1,9 @@
 // Admin-only: create an image with the OpenAI Images API for an MMS campaign.
-// POST { prompt, size?: "1024x1024" | "1024x1536" | "1536x1024", quality?: "low" | "medium" | "high" }
+// POST { prompt, size?: "1024x1024" | "1024x1536" | "1536x1024", quality?: "low" | "medium" | "high",
+//        reference?: <base64 PNG, same size, transparent except the Hội logo> }
 //   -> { image: <base64>, mime, model }
+// With a reference the Images *edits* endpoint is used: the transparent area is painted and the
+// model designs around the real logo instead of inventing one.
 // POST { action: "status" } -> { configured }
 // The image is not stored here; the admin page attaches it to the message
 // (uploaded to message-media when the campaign is sent) or downloads it.
@@ -27,7 +30,7 @@ const QUALITIES = ['low', 'medium', 'high'];
 
 // Errors that mean "try the next model" rather than "this request is bad".
 const missingModel = (message: string) => /does not exist|model_not_found|do not have access|must be verified/i.test(message);
-const rejectedOption = (message: string) => /unknown parameter|unrecognized|unsupported|invalid.*(output_format|output_compression|quality|size)/i.test(message);
+const rejectedOption = (message: string) => /unknown parameter|unrecognized|unsupported|invalid.*(output_format|output_compression|quality|size|input_fidelity)/i.test(message);
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -35,12 +38,25 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+let referencePng: Uint8Array | null = null;
+
 async function callOpenAI(model: string, body: Record<string, unknown>) {
-  const response = await fetch('https://api.openai.com/v1/images/generations', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, ...body })
-  });
+  let response: Response;
+  if (referencePng) {
+    const form = new FormData();
+    form.append('model', model);
+    for (const [key, value] of Object.entries(body)) form.append(key, String(value));
+    form.append('image', new Blob([referencePng], { type: 'image/png' }), 'reference.png');
+    response = await fetch('https://api.openai.com/v1/images/edits', {
+      method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}` }, body: form
+    });
+  } else {
+    response = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, ...body })
+    });
+  }
   // deno-lint-ignore no-explicit-any
   const data: any = await response.json().catch(() => ({}));
   return { response, data };
@@ -66,9 +82,19 @@ Deno.serve(async req => {
   if (prompt.length > 4000) return json({ error: 'Mô tả quá dài (tối đa 4.000 ký tự).' }, 400);
   const size = SIZES.includes(input.size) ? input.size : '1024x1024';
   const quality = QUALITIES.includes(input.quality) ? input.quality : 'medium';
+  referencePng = null;
+  if (typeof input.reference === 'string' && input.reference.length > 100) {
+    if (input.reference.length > 8_000_000) return json({ error: 'Ảnh logo gửi lên quá lớn.' }, 400);
+    try {
+      referencePng = Uint8Array.from(atob(input.reference), character => character.charCodeAt(0));
+    } catch {
+      return json({ error: 'Ảnh logo gửi lên không hợp lệ.' }, 400);
+    }
+  }
 
   // JPEG keeps the file small enough for MMS (carriers prefer well under 1 MB).
-  const full = { prompt, size, quality, n: 1, output_format: 'jpeg', output_compression: 80 };
+  const full: Record<string, unknown> = { prompt, size, quality, n: 1, output_format: 'jpeg', output_compression: 80 };
+  if (referencePng) full.input_fidelity = 'high'; // keep the logo as close to the original as possible
   let result = { response: null as Response | null, data: {} as any }; // deno-lint-ignore no-explicit-any
   let usedModel = '';
   let modelErrors = '';
@@ -76,7 +102,8 @@ Deno.serve(async req => {
     result = await callOpenAI(model, full);
     if (!result.response!.ok && rejectedOption(result.data?.error?.message || '')) {
       // This model rejects some options: retry once with only the basics.
-      result = await callOpenAI(model, { prompt, size, n: 1 });
+      result = await callOpenAI(model, { prompt, size, quality, n: 1 });
+      if (!result.response!.ok && rejectedOption(result.data?.error?.message || '')) result = await callOpenAI(model, { prompt, size, n: 1 });
     }
     usedModel = model;
     const message = result.data?.error?.message || '';
