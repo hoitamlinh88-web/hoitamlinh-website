@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tin nhắn hội viên - Hội Tâm Linh</title>
-  <link rel="stylesheet" href="assets/site.css?v=20261201d">
+  <link rel="stylesheet" href="assets/site.css?v=20261201e">
 </head>
 <body class="admin-body">
   <div class="admin-topbar">
@@ -148,31 +148,33 @@
                 </select>
               </label>
             </div>
-            <fieldset class="ai-logo-options">
-              <legend><label class="ai-logo-toggle"><input type="checkbox" id="ai-logo-on" checked> Chèn logo Hội</label></legend>
-              <img src="assets/logo-hoi-tam-linh.png" alt="Logo Hội Tâm Linh" class="ai-logo-thumb">
-              <div class="ai-logo-fields">
-                <label>Vị trí
+            <div class="ai-logo-options" id="ai-logo-options">
+              <label class="ai-logo-switch">
+                <input type="checkbox" id="ai-logo-on" checked>
+                <span class="ai-logo-switch-track" aria-hidden="true"></span>
+                <img src="assets/logo-hoi-tam-linh.png" alt="" class="ai-logo-thumb">
+                <span class="ai-logo-switch-text"><strong>Thêm logo Hội vào ảnh</strong><small id="ai-logo-state">Đang bật: AI thiết kế quanh logo thật của Hội</small></span>
+              </label>
+              <div class="ai-logo-fields" id="ai-logo-fields">
+                <label>Vị trí logo
                   <select id="ai-logo-position">
-                    <option value="auto" selected>Tự động (chỗ trống, cân đối)</option>
-                    <option value="top-center">Giữa phía trên</option>
+                    <option value="top-center" selected>Giữa phía trên</option>
                     <option value="top-left">Góc trên trái</option>
                     <option value="top-right">Góc trên phải</option>
-                    <option value="bottom-left">Góc dưới trái</option>
                     <option value="bottom-center">Giữa phía dưới</option>
+                    <option value="bottom-left">Góc dưới trái</option>
                     <option value="bottom-right">Góc dưới phải</option>
                   </select>
                 </label>
                 <label>Cỡ logo
                   <select id="ai-logo-size">
-                    <option value="0.13">Nhỏ</option>
-                    <option value="0.18" selected>Vừa</option>
-                    <option value="0.25">Lớn</option>
+                    <option value="0.14">Nhỏ</option>
+                    <option value="0.2" selected>Vừa</option>
+                    <option value="0.28">Lớn</option>
                   </select>
                 </label>
               </div>
-              <small>Dùng logo thật của Hội, AI không tự vẽ logo. AI được dặn chừa chỗ trống; web tự kiểm tra để logo không đè lên chữ hay hình, cách lề đều. Đổi vị trí hay cỡ logo không cần tạo lại ảnh.</small>
-            </fieldset>
+            </div>
             <button class="button primary ai-image-generate" id="ai-image-generate" type="submit">Tạo ảnh</button>
             <p class="ai-image-status" id="ai-image-status" role="status" hidden></p>
             <figure class="ai-image-result" id="ai-image-result" hidden>
@@ -202,6 +204,6 @@
       <div class="editor-notice" id="message-notice" role="status" hidden></div>
     </main>
   </div>
-  <script type="module" src="assets/messaging.js?v=20261201d"></script>
+  <script type="module" src="assets/messaging.js?v=20261201e"></script>
 </body>
 </html>
