@@ -479,6 +479,9 @@ const LOGO_PLACE = {
   'top-left': 'top-left corner', 'top-center': 'top center', 'top-right': 'top-right corner',
   'bottom-left': 'bottom-left corner', 'bottom-center': 'bottom center', 'bottom-right': 'bottom-right corner'
 };
+const HOI_ADDRESS = '12851 Brookhurst Way, Garden Grove, CA 92841';
+const HOI_PHONE = '714-534-4210';
+const aiContactOn = document.querySelector('#ai-contact-on');
 const aiLogoOn = document.querySelector('#ai-logo-on');
 const aiLogoPosition = document.querySelector('#ai-logo-position');
 const aiLogoSize = document.querySelector('#ai-logo-size');
@@ -487,6 +490,44 @@ logoImage.src = 'assets/logo-hoi-tam-linh.png';
 let aiLogoRect = null; // where the real logo sits in the AI image (source pixels), null = no logo
 let aiLogoWarning = '';
 let aiLogoFound = null; // where the AI actually drew the logo (source pixels)
+let aiContact = false; // address + phone strip drawn at the bottom of this image
+
+// Bottom strip for the address and phone (same proportions at any pixel size).
+function contactBand(w, h) {
+  const font = Math.min(w * 0.034, h * 0.04);
+  return { font, height: Math.round(font * 3.7) };
+}
+function drawContact(ctx, w, h) {
+  const band = contactBand(w, h);
+  const top = h - band.height;
+  const shade = ctx.createLinearGradient(0, top - band.height * 0.5, 0, h);
+  shade.addColorStop(0, 'rgba(58,14,20,0)');
+  shade.addColorStop(0.35, 'rgba(58,14,20,0.62)');
+  shade.addColorStop(1, 'rgba(48,10,16,0.86)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, top - band.height * 0.5, w, band.height * 1.5);
+  ctx.strokeStyle = 'rgba(222,184,108,0.85)';
+  ctx.lineWidth = Math.max(1, band.font * 0.06);
+  ctx.beginPath();
+  ctx.moveTo(w * 0.3, top + band.font * 0.35);
+  ctx.lineTo(w * 0.7, top + band.font * 0.35);
+  ctx.stroke();
+  const lines = [HOI_ADDRESS, `Điện thoại: ${HOI_PHONE}`];
+  let size = band.font;
+  ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+  const widest = Math.max(...lines.map(line => ctx.measureText(line).width));
+  if (widest > w * 0.9) size *= (w * 0.9) / widest;
+  ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fbf3e1';
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = size * 0.25;
+  ctx.fillText(lines[0], w / 2, top + band.font * 1.45);
+  ctx.fillStyle = '#f1d48f';
+  ctx.fillText(lines[1], w / 2, top + band.font * 2.75);
+  ctx.shadowBlur = 0;
+}
 
 // The logo file has a white square background. Flood-fill the white from the four corners
 // to transparent (the dark ring stops the fill), so only the round badge is used.
@@ -549,7 +590,8 @@ function logoRectFor(crop) {
   const margin = Math.round(short * 0.05);
   const [vertical, horizontal] = aiLogoPosition.value.split('-');
   const x = horizontal === 'left' ? crop.x + margin : horizontal === 'right' ? crop.x + crop.w - size - margin : crop.x + (crop.w - size) / 2;
-  const y = vertical === 'top' ? crop.y + margin : crop.y + crop.h - size - margin;
+  const strip = aiContactOn.checked ? contactBand(crop.w, crop.h).height : 0; // stay above the contact strip
+  const y = vertical === 'top' ? crop.y + margin : crop.y + crop.h - strip - size - margin;
   return { x: Math.round(x), y: Math.round(y), size };
 }
 
@@ -571,6 +613,9 @@ function aiPrompt(prompt, preset) {
     notes.push('Keep that logo EXACTLY as it is: same position, same size, same colors and lettering. Never redraw, restyle, crop, cover or move it, and do not add any other logo, seal, emblem or badge anywhere.');
     notes.push("Make the logo feel like a natural, intentional part of the design: harmonize the color palette with the logo's deep maroon, cream and warm gold, and let it sit on a calm area of the background, optionally with a soft glow, gentle light rays or a thin elegant ring that matches the style.");
     notes.push('Keep all text and other elements clear of the logo with comfortable spacing, and make the layout balanced around it.');
+  }
+  if (aiContactOn.checked) {
+    notes.push('Leave the bottom 13% of the frame as a calm, simple continuation of the background with NO text, numbers, icons or important details there: the address and phone number will be added in that strip afterwards. Do not write any address, phone number, website or contact details anywhere in the image.');
   }
   return `${prompt}\n\n${notes.join(' ')}`;
 }
@@ -644,6 +689,7 @@ async function composeAiImage() {
     ctx.drawImage(roundLogo(), (spot.x - grow / 2 - crop.x) * scale, (spot.y - grow / 2 - crop.y) * scale, (spot.size + grow) * scale, (spot.size + grow) * scale);
     window.__aiLogoMatch = { planned: aiLogoRect, found: aiLogoFound };
   }
+  if (aiContact) drawContact(ctx, canvas.width, canvas.height);
 
   aiBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
   if (aiBlobUrl) URL.revokeObjectURL(aiBlobUrl);
@@ -673,23 +719,27 @@ aiDialog.addEventListener('click', event => { if (event.target === aiDialog && !
 // The design is drawn around the logo, so any logo or size change needs a new AI image.
 let aiSourcePreset = '';
 let aiSettingsUsed = '';
-const aiSettings = () => [aiLogoOn.checked, aiLogoPosition.value, aiLogoSize.value, document.querySelector('#ai-image-size').value].join('|');
+const aiSettings = () => [aiContactOn.checked, aiLogoOn.checked, aiLogoPosition.value, aiLogoSize.value, document.querySelector('#ai-image-size').value].join('|');
 function updateLogoControls() {
   document.querySelector('#ai-logo-options').classList.toggle('is-off', !aiLogoOn.checked);
   aiLogoPosition.disabled = aiLogoSize.disabled = !aiLogoOn.checked;
   document.querySelector('#ai-logo-state').textContent = aiLogoOn.checked
     ? 'Đang bật: AI thiết kế quanh logo thật của Hội'
     : 'Đang tắt: ảnh không có logo';
+  document.querySelector('#ai-contact-options').classList.toggle('is-off', !aiContactOn.checked);
+  document.querySelector('#ai-contact-state').textContent = aiContactOn.checked
+    ? `Đang bật: ${HOI_ADDRESS} · ${HOI_PHONE}`
+    : 'Đang tắt: ảnh không có địa chỉ, số điện thoại';
 }
 updateLogoControls();
-[aiLogoOn, aiLogoPosition, aiLogoSize, document.querySelector('#ai-image-size')].forEach(control => control.addEventListener('change', () => {
+[aiContactOn, aiLogoOn, aiLogoPosition, aiLogoSize, document.querySelector('#ai-image-size')].forEach(control => control.addEventListener('change', () => {
   updateLogoControls();
   if (aiSource && aiSettings() !== aiSettingsUsed) setAiStatus('Đã đổi lựa chọn. Bấm "Tạo lại" để AI vẽ lại theo lựa chọn mới.');
 }));
 
 function showAiSize(canvas) {
   if (!canvas || !aiBlob) return;
-  const logo = aiLogoRect ? ' Có logo Hội.' : ' Không có logo.';
+  const logo = (aiLogoRect ? ' Có logo Hội.' : ' Không có logo.') + (aiContact ? ' Có địa chỉ, SĐT.' : '');
   if (aiLogoWarning) return setAiStatus(`Xong! Ảnh ${canvas.width}×${canvas.height} px.${logo} Lưu ý: ${aiLogoWarning}`, 'error');
   setAiStatus(`Xong! Ảnh ${canvas.width}×${canvas.height} px, nặng ${Math.round(aiBlob.size / 1024)} KB.${logo} Không ưng thì sửa mô tả rồi bấm "Tạo lại".`, 'success');
 }
@@ -730,6 +780,7 @@ aiForm.addEventListener('submit', async event => {
     const k = aiSource.naturalWidth / w;
     aiLogoRect = logoRect && { x: logoRect.x * k, y: logoRect.y * k, size: logoRect.size * k };
     aiLogoFound = null;
+    aiContact = aiContactOn.checked;
     const canvas = await composeAiImage();
     aiResult.hidden = false;
     showAiSize(canvas);

@@ -185,3 +185,5 @@
 .ai-logo-options.is-off .ai-logo-fields{display:none}
 .ai-logo-options.is-off .ai-logo-thumb{opacity:.35;filter:grayscale(1)}
 @media(max-width:560px){.ai-logo-fields{grid-template-columns:1fr}}
+.ai-contact-icon{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;background:#6b1d2a;color:#f6e7c1;font-size:22px;transition:opacity .15s,filter .15s}
+.ai-logo-options.is-off .ai-contact-icon{opacity:.35;filter:grayscale(1)}
