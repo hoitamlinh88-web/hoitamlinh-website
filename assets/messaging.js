@@ -479,21 +479,16 @@ const LOGO_PLACE = {
   'top-left': 'top-left corner', 'top-center': 'top center', 'top-right': 'top-right corner',
   'bottom-left': 'bottom-left corner', 'bottom-center': 'bottom center', 'bottom-right': 'bottom-right corner'
 };
-const LOGO_PLACE_VI = {
-  'top-left': 'góc trên trái', 'top-center': 'giữa phía trên', 'top-right': 'góc trên phải',
-  'bottom-left': 'góc dưới trái', 'bottom-center': 'giữa phía dưới', 'bottom-right': 'góc dưới phải'
-};
-// Average edge strength (0-255 scale) above which a spot counts as "has text or design".
-const LOGO_BUSY = 14;
-let logoNote = '';
 const aiLogoOn = document.querySelector('#ai-logo-on');
 const aiLogoPosition = document.querySelector('#ai-logo-position');
 const aiLogoSize = document.querySelector('#ai-logo-size');
 const logoImage = new Image();
 logoImage.src = 'assets/logo-hoi-tam-linh.png';
+let aiLogoRect = null; // where the real logo sits in the AI image (source pixels), null = no logo
+let aiLogoWarning = '';
 
 // The logo file has a white square background. Flood-fill the white from the four corners
-// to transparent (the dark ring stops the fill), so only the round badge is stamped.
+// to transparent (the dark ring stops the fill), so only the round badge is used.
 let cutLogo = null;
 function roundLogo() {
   if (cutLogo) return cutLogo;
@@ -513,7 +508,6 @@ function roundLogo() {
     seen[p] = 1;
     const i = p * 4;
     if (!light(i)) continue;
-    // Fade the near-white edge pixels instead of cutting them hard.
     const lightness = Math.min(d[i], d[i + 1], d[i + 2]);
     d[i + 3] = lightness > 235 ? 0 : Math.round(d[i + 3] * (235 - lightness) / 35);
     const x = p % w, y = (p - x) / w;
@@ -526,6 +520,10 @@ function roundLogo() {
   cutLogo = canvas;
   return cutLogo;
 }
+async function logoReady() {
+  if (!logoImage.complete) await new Promise(resolve => { logoImage.onload = resolve; logoImage.onerror = resolve; });
+  if (!logoImage.naturalWidth) throw new Error('Không tải được logo Hội.');
+}
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -536,122 +534,85 @@ function loadImage(src) {
   });
 }
 
+// The part of the AI image that is kept for the chosen format (centered crop).
+function cropRect(sw, sh, ratio) {
+  let cw = sw, ch = Math.round(sw / ratio);
+  if (ch > sh) { ch = sh; cw = Math.round(sh * ratio); }
+  return { x: (sw - cw) / 2, y: (sh - ch) / 2, w: cw, h: ch };
+}
+
+// Logo position inside the kept area: same margin on every side.
+function logoRectFor(crop) {
+  const short = Math.min(crop.w, crop.h);
+  const size = Math.round(short * Number(aiLogoSize.value || 0.2));
+  const margin = Math.round(short * 0.05);
+  const [vertical, horizontal] = aiLogoPosition.value.split('-');
+  const x = horizontal === 'left' ? crop.x + margin : horizontal === 'right' ? crop.x + crop.w - size - margin : crop.x + (crop.w - size) / 2;
+  const y = vertical === 'top' ? crop.y + margin : crop.y + crop.h - size - margin;
+  return { x: Math.round(x), y: Math.round(y), size };
+}
+
+// Transparent picture with only the real logo on it: the AI paints the transparent part
+// and designs around the logo.
+function logoReference(preset, rect) {
+  const [w, h] = preset.size.split('x').map(Number);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(roundLogo(), rect.x, rect.y, rect.size, rect.size);
+  return canvas.toDataURL('image/png').split(',')[1];
+}
+
 function aiPrompt(prompt, preset) {
   const notes = [`Format: ${preset.label}. Keep every important element and all text well inside the frame, away from the edges, because the edges may be trimmed.`];
   if (aiLogoOn.checked) {
-    notes.push('Do NOT draw any logo, emblem, seal, crest, badge, monogram or watermark anywhere in the image.');
-    const percent = Math.round(Number(aiLogoSize.value || 0.18) * 100) + 12;
-    if (aiLogoPosition.value === 'auto') {
-      notes.push(`IMPORTANT LAYOUT RULE: the top ${percent}% of the image is reserved for the organization's real logo, which will be added later centered at the top. Keep that top band as plain, calm background only: no text, no title, no objects, no decorations there. Start the title below that band.`);
-    } else {
-      const area = LOGO_PLACE[aiLogoPosition.value];
-      notes.push(`IMPORTANT LAYOUT RULE: the ${area} is reserved for the organization's real logo, added later. Keep an empty square of about ${percent}% of the image width in the ${area} as plain, calm background only: no text, no objects, no decorations there.`);
-    }
-    notes.push('Make the overall layout balanced and symmetrical around that reserved logo space.');
+    const area = LOGO_PLACE[aiLogoPosition.value];
+    notes.push(`The input image is transparent except for the organization's real round logo (maroon and cream badge) in the ${area}. Design the whole image around it.`);
+    notes.push('Keep that logo EXACTLY as it is: same position, same size, same colors and lettering. Never redraw, restyle, crop, cover or move it, and do not add any other logo, seal, emblem or badge anywhere.');
+    notes.push("Make the logo feel like a natural, intentional part of the design: harmonize the color palette with the logo's deep maroon, cream and warm gold, and let it sit on a calm area of the background, optionally with a soft glow, gentle light rays or a thin elegant ring that matches the style.");
+    notes.push('Keep all text and other elements clear of the logo with comfortable spacing, and make the layout balanced around it.');
   }
   return `${prompt}\n\n${notes.join(' ')}`;
 }
 
-// Edge map of the picture (before the logo): text and detailed design have strong edges,
-// plain background has almost none. An integral image makes any rectangle's average cheap.
-function edgeMap(canvas) {
-  const W = 300, H = Math.max(1, Math.round(W * canvas.height / canvas.width));
-  const small = document.createElement('canvas');
-  small.width = W; small.height = H;
-  const sctx = small.getContext('2d');
-  sctx.drawImage(canvas, 0, 0, W, H);
-  const d = sctx.getImageData(0, 0, W, H).data;
-  const gray = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
-  const sum = new Float64Array((W + 1) * (H + 1));
-  for (let y = 0; y < H; y++) {
-    let row = 0;
-    for (let x = 0; x < W; x++) {
-      let e = 0;
-      if (x > 0 && x < W - 1 && y > 0 && y < H - 1) {
-        const i = y * W + x;
-        e = Math.abs(gray[i + 1] - gray[i - 1]) + Math.abs(gray[i + W] - gray[i - W]);
-      }
-      row += e;
-      sum[(y + 1) * (W + 1) + x + 1] = sum[y * (W + 1) + x + 1] + row;
-    }
+// How different the AI image is from the real logo where the logo should be (0 = identical).
+// A big difference means the AI painted something over the logo spot.
+function logoDifference(source, rect) {
+  const n = 48;
+  const a = document.createElement('canvas'); a.width = a.height = n;
+  const b = document.createElement('canvas'); b.width = b.height = n;
+  const actx = a.getContext('2d'), bctx = b.getContext('2d');
+  actx.drawImage(source, rect.x, rect.y, rect.size, rect.size, 0, 0, n, n);
+  bctx.drawImage(roundLogo(), 0, 0, n, n);
+  const da = actx.getImageData(0, 0, n, n).data, db = bctx.getImageData(0, 0, n, n).data;
+  let total = 0, count = 0;
+  for (let i = 0; i < da.length; i += 4) {
+    if (db[i + 3] < 250) continue; // only compare inside the round badge
+    total += Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]);
+    count += 3;
   }
-  const k = W / canvas.width;
-  return (x0, y0, x1, y1) => {
-    const a = Math.max(0, Math.floor(x0 * k)), b = Math.max(0, Math.floor(y0 * k));
-    const c = Math.min(W, Math.ceil(x1 * k)), e = Math.min(H, Math.ceil(y1 * k));
-    if (c <= a || e <= b) return 0;
-    const total = sum[e * (W + 1) + c] - sum[b * (W + 1) + c] - sum[e * (W + 1) + a] + sum[b * (W + 1) + a];
-    return total / ((c - a) * (e - b));
-  };
+  return count ? total / count : 0;
 }
 
-// Rules for the logo: same margin on every side, never on top of text or design.
-// "Tự động" tries every position (centered ones first, they look most balanced) and,
-// if needed, a slightly smaller logo, then takes the calmest spot.
-function pickLogoSpot(canvas) {
-  const short = Math.min(canvas.width, canvas.height);
-  const base = Number(aiLogoSize.value || 0.18);
-  const margin = Math.round(short * 0.045);
-  const busyAt = edgeMap(canvas);
-  const place = (key, size) => {
-    const [vertical, horizontal] = key.split('-');
-    const x = horizontal === 'left' ? margin : horizontal === 'right' ? canvas.width - size - margin : Math.round((canvas.width - size) / 2);
-    const y = vertical === 'top' ? margin : canvas.height - size - margin;
-    const pad = size * 0.18; // breathing room around the logo must be clear too
-    return { key, x, y, size, score: busyAt(x - pad, y - pad, x + size + pad, y + size + pad) };
-  };
-  if (aiLogoPosition.value !== 'auto') {
-    const spot = place(aiLogoPosition.value, Math.round(short * base));
-    return { ...spot, busy: spot.score > LOGO_BUSY };
-  }
-  const order = ['top-center', 'bottom-center', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
-  let best = null;
-  window.__aiLogoSpots = order.map(key => { const spot = place(key, Math.round(short * base)); return `${key}:${spot.score.toFixed(1)}`; });
-  for (const factor of [1, 0.85, 0.7]) {
-    for (const key of order) {
-      const spot = place(key, Math.round(short * base * factor));
-      // Prefer centered spots and the chosen size; only move/shrink when it is clearly calmer.
-      // Below ~4 a spot is simply clean; clean spots tie, so the centered one wins.
-      const rank = Math.max(spot.score, 4) * (key.endsWith('center') ? 1 : 1.25) * (1 + (1 - factor) * 1.5);
-      if (!best || rank < best.rank) best = { ...spot, rank };
-    }
-    if (best.score <= LOGO_BUSY * 0.6) break; // already a clean spot at this size
-  }
-  window.__aiLogoSpot = best; // for debugging layout
-  return { ...best, busy: best.score > LOGO_BUSY };
-}
-
-// Crop the AI image to the chosen ratio, scale it, and stamp the real Hội logo on it.
+// Crop the AI image to the chosen ratio, scale it, and put the exact original logo back on
+// top of the logo the AI designed around (so the lettering is always crisp and correct).
 async function composeAiImage() {
   if (!aiSource) return;
-  const preset = AI_PRESETS[document.querySelector('#ai-image-size').value] || AI_PRESETS.square;
-  const sw = aiSource.naturalWidth, sh = aiSource.naturalHeight;
-  let cw = sw, ch = Math.round(sw / preset.ratio);
-  if (ch > sh) { ch = sh; cw = Math.round(sh * preset.ratio); }
-  const scale = Math.max(1, preset.longSide / Math.max(cw, ch));
+  const preset = AI_PRESETS[aiSourcePreset] || AI_PRESETS.square;
+  const crop = cropRect(aiSource.naturalWidth, aiSource.naturalHeight, preset.ratio);
+  const scale = Math.max(1, preset.longSide / Math.max(crop.w, crop.h));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(cw * scale);
-  canvas.height = Math.round(ch * scale);
+  canvas.width = Math.round(crop.w * scale);
+  canvas.height = Math.round(crop.h * scale);
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(aiSource, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(aiSource, crop.x, crop.y, crop.w, crop.h, 0, 0, canvas.width, canvas.height);
 
-  if (aiLogoOn.checked) {
-    if (!logoImage.complete) await new Promise(resolve => { logoImage.onload = resolve; logoImage.onerror = resolve; });
-    if (logoImage.naturalWidth) {
-      const spot = pickLogoSpot(canvas);
-      const { x, y, size } = spot;
-      logoNote = spot.busy
-        ? `Lưu ý: không tìm được chỗ trống hẳn, logo (${LOGO_PLACE_VI[spot.key]}) có thể chạm vào chữ hoặc hình. Nên bấm "Tạo lại" hoặc đổi vị trí/cỡ logo.`
-        : `Logo đặt ở ${LOGO_PLACE_VI[spot.key]}, chỗ trống không đè lên chữ hay hình.`;
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-      ctx.shadowBlur = size * 0.06;
-      ctx.shadowOffsetY = size * 0.015;
-      ctx.drawImage(roundLogo(), x, y, size, size * (logoImage.naturalHeight / logoImage.naturalWidth));
-      ctx.restore();
-    }
+  aiLogoWarning = '';
+  if (aiLogoRect) {
+    await logoReady();
+    const difference = logoDifference(aiSource, aiLogoRect);
+    if (difference > 70) aiLogoWarning = 'AI đã vẽ khác hẳn ở chỗ logo, có thể chữ hoặc hình bị logo che. Nên bấm "Tạo lại".';
+    ctx.drawImage(roundLogo(), (aiLogoRect.x - crop.x) * scale, (aiLogoRect.y - crop.y) * scale, aiLogoRect.size * scale, aiLogoRect.size * scale);
   }
 
   aiBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
@@ -659,8 +620,7 @@ async function composeAiImage() {
   aiBlobUrl = URL.createObjectURL(aiBlob);
   aiOutput.src = aiBlobUrl;
   aiDownload.href = aiBlobUrl;
-  const key = document.querySelector('#ai-image-size').value;
-  aiDownload.download = `hoi-tam-linh-${key}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`;
+  aiDownload.download = `hoi-tam-linh-${aiSourcePreset}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`;
   return canvas;
 }
 
@@ -680,24 +640,28 @@ document.querySelector('#open-ai-image').addEventListener('click', async () => {
 aiDialog.querySelectorAll('[data-ai-close]').forEach(button => button.addEventListener('click', () => aiDialog.close()));
 aiDialog.addEventListener('click', event => { if (event.target === aiDialog && !aiGenerate.disabled) aiDialog.close(); });
 
-// Changing the logo never needs a new AI image; changing the size only does when the AI shape differs.
-let aiSourceSize = '';
-[aiLogoOn, aiLogoPosition, aiLogoSize].forEach(control => control.addEventListener('change', () => {
+// The design is drawn around the logo, so any logo or size change needs a new AI image.
+let aiSourcePreset = '';
+let aiSettingsUsed = '';
+const aiSettings = () => [aiLogoOn.checked, aiLogoPosition.value, aiLogoSize.value, document.querySelector('#ai-image-size').value].join('|');
+function updateLogoControls() {
+  document.querySelector('#ai-logo-options').classList.toggle('is-off', !aiLogoOn.checked);
   aiLogoPosition.disabled = aiLogoSize.disabled = !aiLogoOn.checked;
-  if (aiSource) composeAiImage().then(showAiSize);
+  document.querySelector('#ai-logo-state').textContent = aiLogoOn.checked
+    ? 'Đang bật: AI thiết kế quanh logo thật của Hội'
+    : 'Đang tắt: ảnh không có logo';
+}
+updateLogoControls();
+[aiLogoOn, aiLogoPosition, aiLogoSize, document.querySelector('#ai-image-size')].forEach(control => control.addEventListener('change', () => {
+  updateLogoControls();
+  if (aiSource && aiSettings() !== aiSettingsUsed) setAiStatus('Đã đổi lựa chọn. Bấm "Tạo lại" để AI vẽ lại theo lựa chọn mới.');
 }));
-document.querySelector('#ai-image-size').addEventListener('change', event => {
-  if (!aiSource) return;
-  const preset = AI_PRESETS[event.target.value];
-  if (preset && preset.size === aiSourceSize) composeAiImage().then(showAiSize);
-  else setAiStatus('Khổ này khác chiều với ảnh hiện tại. Bấm "Tạo lại" để AI vẽ theo khổ mới.');
-});
 
 function showAiSize(canvas) {
   if (!canvas || !aiBlob) return;
-  const logo = aiLogoOn.checked && logoNote ? ` ${logoNote}` : '';
-  const warn = aiLogoOn.checked && logoNote.startsWith('Lưu ý');
-  setAiStatus(`Xong! Ảnh ${canvas.width}×${canvas.height} px, nặng ${Math.round(aiBlob.size / 1024)} KB.${logo}${warn ? '' : ' Không ưng thì sửa mô tả rồi bấm "Tạo lại".'}`, warn ? 'error' : 'success');
+  const logo = aiLogoRect ? ' Có logo Hội.' : ' Không có logo.';
+  if (aiLogoWarning) return setAiStatus(`Xong! Ảnh ${canvas.width}×${canvas.height} px.${logo} Lưu ý: ${aiLogoWarning}`, 'error');
+  setAiStatus(`Xong! Ảnh ${canvas.width}×${canvas.height} px, nặng ${Math.round(aiBlob.size / 1024)} KB.${logo} Không ưng thì sửa mô tả rồi bấm "Tạo lại".`, 'success');
 }
 
 aiForm.addEventListener('submit', async event => {
@@ -710,8 +674,18 @@ aiForm.addEventListener('submit', async event => {
   aiGenerate.textContent = 'Đang tạo ảnh...';
   setAiStatus('AI đang vẽ, thường mất 15–60 giây. Vui lòng đợi, đừng đóng hộp này.');
   try {
+    const presetKey = document.querySelector('#ai-image-size').value in AI_PRESETS ? document.querySelector('#ai-image-size').value : 'square';
+    const settings = aiSettings();
+    let logoRect = null;
+    let reference;
+    if (aiLogoOn.checked) {
+      await logoReady();
+      const [w, h] = preset.size.split('x').map(Number);
+      logoRect = logoRectFor(cropRect(w, h, preset.ratio));
+      reference = logoReference(preset, logoRect);
+    }
     const { data, error } = await supabase.functions.invoke('generate-image', {
-      body: { prompt: aiPrompt(prompt, preset), size: preset.size, quality: document.querySelector('#ai-image-quality').value }
+      body: { prompt: aiPrompt(prompt, preset), size: preset.size, quality: document.querySelector('#ai-image-quality').value, reference }
     });
     if (error) {
       let message = error.message;
@@ -719,7 +693,12 @@ aiForm.addEventListener('submit', async event => {
       throw new Error(message);
     }
     aiSource = await loadImage(`data:${data.mime || 'image/jpeg'};base64,${data.image}`);
-    aiSourceSize = preset.size;
+    aiSourcePreset = presetKey;
+    aiSettingsUsed = settings;
+    // The model may return a different pixel size; scale the logo spot with it.
+    const [w] = preset.size.split('x').map(Number);
+    const k = aiSource.naturalWidth / w;
+    aiLogoRect = logoRect && { x: logoRect.x * k, y: logoRect.y * k, size: logoRect.size * k };
     const canvas = await composeAiImage();
     aiResult.hidden = false;
     showAiSize(canvas);
