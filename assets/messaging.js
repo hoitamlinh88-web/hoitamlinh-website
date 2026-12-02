@@ -460,6 +460,91 @@ const aiDownload = document.querySelector('#ai-image-download');
 const aiGenerate = document.querySelector('#ai-image-generate');
 let aiBlob = null;
 let aiBlobUrl = '';
+let aiSource = null; // the image exactly as the AI returned it, before crop and logo
+
+// Each size: what to ask OpenAI for (it only makes 3 sizes), the final aspect ratio we crop to,
+// and the long side of the final file (print sizes are upscaled so the logo stays crisp).
+const AI_PRESETS = {
+  'letter-portrait': { size: '1024x1536', ratio: 8.5 / 11, longSide: 2200, label: 'portrait flyer (US Letter, 8.5x11)' },
+  'letter-landscape': { size: '1536x1024', ratio: 11 / 8.5, longSide: 2200, label: 'landscape flyer (US Letter, 11x8.5)' },
+  poster: { size: '1024x1536', ratio: 3 / 4, longSide: 2400, label: 'portrait poster (3:4)' },
+  'card-portrait': { size: '1024x1536', ratio: 2 / 3, longSide: 1800, label: 'portrait card (4x6)' },
+  'card-landscape': { size: '1536x1024', ratio: 3 / 2, longSide: 1800, label: 'landscape card (6x4)' },
+  square: { size: '1024x1024', ratio: 1, longSide: 1024, label: 'square (1:1)' },
+  story: { size: '1024x1536', ratio: 9 / 16, longSide: 1536, label: 'tall vertical phone screen (9:16)' },
+  'portrait-45': { size: '1024x1536', ratio: 4 / 5, longSide: 1350, label: 'vertical social post (4:5)' },
+  wide: { size: '1536x1024', ratio: 16 / 9, longSide: 1536, label: 'wide banner (16:9)' }
+};
+const LOGO_PLACE = {
+  'top-left': 'top-left corner', 'top-center': 'top center', 'top-right': 'top-right corner',
+  'bottom-left': 'bottom-left corner', 'bottom-center': 'bottom center', 'bottom-right': 'bottom-right corner'
+};
+const aiLogoOn = document.querySelector('#ai-logo-on');
+const aiLogoPosition = document.querySelector('#ai-logo-position');
+const aiLogoSize = document.querySelector('#ai-logo-size');
+const logoImage = new Image();
+logoImage.src = 'assets/logo-hoi-tam-linh.png';
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Không đọc được ảnh AI.'));
+    image.src = src;
+  });
+}
+
+function aiPrompt(prompt, preset) {
+  const notes = [`Format: ${preset.label}. Keep every important element and all text well inside the frame, away from the edges, because the edges may be trimmed.`];
+  if (aiLogoOn.checked) {
+    notes.push('Do NOT draw any logo, emblem, seal, crest, badge, monogram or watermark anywhere in the image.');
+    notes.push(`Leave a clean, calm, uncluttered empty area in the ${LOGO_PLACE[aiLogoPosition.value]} where the organization's real logo will be placed afterwards.`);
+  }
+  return `${prompt}\n\n${notes.join(' ')}`;
+}
+
+// Crop the AI image to the chosen ratio, scale it, and stamp the real Hội logo on it.
+async function composeAiImage() {
+  if (!aiSource) return;
+  const preset = AI_PRESETS[document.querySelector('#ai-image-size').value] || AI_PRESETS.square;
+  const sw = aiSource.naturalWidth, sh = aiSource.naturalHeight;
+  let cw = sw, ch = Math.round(sw / preset.ratio);
+  if (ch > sh) { ch = sh; cw = Math.round(sh * preset.ratio); }
+  const scale = Math.max(1, preset.longSide / Math.max(cw, ch));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(cw * scale);
+  canvas.height = Math.round(ch * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(aiSource, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+
+  if (aiLogoOn.checked) {
+    if (!logoImage.complete) await new Promise(resolve => { logoImage.onload = resolve; logoImage.onerror = resolve; });
+    if (logoImage.naturalWidth) {
+      const short = Math.min(canvas.width, canvas.height);
+      const size = Math.round(short * Number(aiLogoSize.value || 0.18));
+      const margin = Math.round(short * 0.04);
+      const [vertical, horizontal] = aiLogoPosition.value.split('-');
+      const x = horizontal === 'left' ? margin : horizontal === 'right' ? canvas.width - size - margin : (canvas.width - size) / 2;
+      const y = vertical === 'top' ? margin : canvas.height - size - margin;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+      ctx.shadowBlur = size * 0.06;
+      ctx.shadowOffsetY = size * 0.015;
+      ctx.drawImage(logoImage, x, y, size, size * (logoImage.naturalHeight / logoImage.naturalWidth));
+      ctx.restore();
+    }
+  }
+
+  aiBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+  if (aiBlobUrl) URL.revokeObjectURL(aiBlobUrl);
+  aiBlobUrl = URL.createObjectURL(aiBlob);
+  aiOutput.src = aiBlobUrl;
+  aiDownload.href = aiBlobUrl;
+  const key = document.querySelector('#ai-image-size').value;
+  aiDownload.download = `hoi-tam-linh-${key}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`;
+  return canvas;
+}
 
 function setAiStatus(message, type = 'info') {
   aiStatus.textContent = message;
@@ -477,32 +562,47 @@ document.querySelector('#open-ai-image').addEventListener('click', async () => {
 aiDialog.querySelectorAll('[data-ai-close]').forEach(button => button.addEventListener('click', () => aiDialog.close()));
 aiDialog.addEventListener('click', event => { if (event.target === aiDialog && !aiGenerate.disabled) aiDialog.close(); });
 
+// Changing the logo never needs a new AI image; changing the size only does when the AI shape differs.
+let aiSourceSize = '';
+[aiLogoOn, aiLogoPosition, aiLogoSize].forEach(control => control.addEventListener('change', () => {
+  aiLogoPosition.disabled = aiLogoSize.disabled = !aiLogoOn.checked;
+  if (aiSource) composeAiImage().then(showAiSize);
+}));
+document.querySelector('#ai-image-size').addEventListener('change', event => {
+  if (!aiSource) return;
+  const preset = AI_PRESETS[event.target.value];
+  if (preset && preset.size === aiSourceSize) composeAiImage().then(showAiSize);
+  else setAiStatus('Khổ này khác chiều với ảnh hiện tại. Bấm "Tạo lại" để AI vẽ theo khổ mới.');
+});
+
+function showAiSize(canvas) {
+  if (!canvas || !aiBlob) return;
+  setAiStatus(`Xong! Ảnh ${canvas.width}×${canvas.height} px, nặng ${Math.round(aiBlob.size / 1024)} KB. Không ưng thì sửa mô tả rồi bấm "Tạo lại".`, 'success');
+}
+
 aiForm.addEventListener('submit', async event => {
   event.preventDefault();
   const prompt = document.querySelector('#ai-image-prompt').value.trim();
   if (!prompt) return setAiStatus('Vui lòng mô tả hình muốn tạo.', 'error');
   if (access.preview) return setAiStatus('Bản xem trước: không tạo ảnh thật.', 'error');
+  const preset = AI_PRESETS[document.querySelector('#ai-image-size').value] || AI_PRESETS.square;
   aiGenerate.disabled = true;
   aiGenerate.textContent = 'Đang tạo ảnh...';
   setAiStatus('AI đang vẽ, thường mất 15–60 giây. Vui lòng đợi, đừng đóng hộp này.');
   try {
     const { data, error } = await supabase.functions.invoke('generate-image', {
-      body: { prompt, size: document.querySelector('#ai-image-size').value, quality: document.querySelector('#ai-image-quality').value }
+      body: { prompt: aiPrompt(prompt, preset), size: preset.size, quality: document.querySelector('#ai-image-quality').value }
     });
     if (error) {
       let message = error.message;
       try { message = (await error.context.json()).error || message; } catch { /* keep default */ }
       throw new Error(message);
     }
-    const bytes = Uint8Array.from(atob(data.image), character => character.charCodeAt(0));
-    aiBlob = new Blob([bytes], { type: data.mime || 'image/jpeg' });
-    if (aiBlobUrl) URL.revokeObjectURL(aiBlobUrl);
-    aiBlobUrl = URL.createObjectURL(aiBlob);
-    aiOutput.src = aiBlobUrl;
-    aiDownload.href = aiBlobUrl;
-    aiDownload.download = `hoi-tam-linh-ai-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.${aiBlob.type === 'image/png' ? 'png' : 'jpg'}`;
+    aiSource = await loadImage(`data:${data.mime || 'image/jpeg'};base64,${data.image}`);
+    aiSourceSize = preset.size;
+    const canvas = await composeAiImage();
     aiResult.hidden = false;
-    setAiStatus(`Xong! Ảnh nặng ${Math.round(aiBlob.size / 1024)} KB. Không ưng thì sửa mô tả rồi bấm "Tạo lại".`, 'success');
+    showAiSize(canvas);
     aiGenerate.textContent = 'Tạo lại';
   } catch (error) {
     setAiStatus(error.message || 'Không tạo được ảnh.', 'error');
@@ -512,9 +612,25 @@ aiForm.addEventListener('submit', async event => {
   }
 });
 
-document.querySelector('#ai-image-use').addEventListener('click', () => {
+// Print-size files are big; for MMS send a lighter copy (carriers handle ~1 MB best).
+async function mmsBlob() {
+  if (aiBlob.size <= 1024 * 1024) return aiBlob;
+  const image = await loadImage(aiBlobUrl);
+  const scale = 1600 / Math.max(image.naturalWidth, image.naturalHeight);
+  if (scale >= 1) return aiBlob;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.naturalWidth * scale);
+  canvas.height = Math.round(image.naturalHeight * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+}
+
+document.querySelector('#ai-image-use').addEventListener('click', async () => {
   if (!aiBlob) return;
-  const file = new File([aiBlob], aiDownload.download || 'hoi-tam-linh-ai.jpg', { type: aiBlob.type });
+  const blob = await mmsBlob();
+  const file = new File([blob], aiDownload.download || 'hoi-tam-linh-ai.jpg', { type: 'image/jpeg' });
   const transfer = new DataTransfer();
   transfer.items.add(file);
   campaignImageInput.files = transfer.files;

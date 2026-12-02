@@ -166,3 +166,15 @@
 .ai-image-result figcaption{display:flex;flex-wrap:wrap;gap:10px}
 .ai-image-result .button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 @media(max-width:560px){.ai-image-options{grid-template-columns:1fr}.ai-image-result figcaption .button{flex:1}}
+
+.ai-logo-options{margin:0;padding:12px 14px;border:1px solid #d9dfdb;border-radius:10px;display:grid;grid-template-columns:64px 1fr;gap:6px 14px;align-items:center;background:#fafbfa}
+.ai-logo-options legend{padding:0 6px;font-weight:700;font-size:14px}
+.ai-logo-toggle{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.ai-logo-toggle input{width:18px;height:18px;accent-color:#1f6b4f}
+.ai-logo-thumb{width:64px;height:64px;object-fit:contain}
+.ai-logo-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ai-logo-fields label{display:grid;gap:5px;font-size:14px;font-weight:700}
+.ai-logo-fields select{height:40px;padding:6px 8px;border:1px solid #cbd2ce;border-radius:8px;font:inherit;font-size:15px;background:#fff}
+.ai-logo-fields select:disabled{opacity:.5}
+.ai-logo-options small{grid-column:1/-1;color:#5d6862;font-size:13px}
+@media(max-width:560px){.ai-logo-options{grid-template-columns:48px 1fr}.ai-logo-thumb{width:48px;height:48px}.ai-logo-fields{grid-template-columns:1fr}}
