@@ -261,6 +261,26 @@ wordInput.addEventListener('change', async () => {
       if (!plainText(paragraph) && !paragraph.querySelector('img')) paragraph.remove();
     });
 
+    // Lines typed as "• item" or "- item" become a real bulleted list.
+    const bullet = /^[\s\u00a0]*[•●▪◦\-–*]\s+/;
+    [...holder.children].forEach(item => {
+      if (item.tagName !== 'P' || !bullet.test(item.textContent)) return;
+      let list = item.previousElementSibling;
+      if (!list?.dataset.wordList) {
+        list = document.createElement('ul');
+        list.dataset.wordList = '1';
+        item.before(list);
+      }
+      const li = document.createElement('li');
+      li.innerHTML = item.innerHTML;
+      const walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+      const firstText = walker.nextNode();
+      if (firstText) firstText.textContent = firstText.textContent.replace(bullet, '');
+      list.append(li);
+      item.remove();
+    });
+    holder.querySelectorAll('[data-word-list]').forEach(list => list.removeAttribute('data-word-list'));
+
     // Title: the first heading, or a short first line.
     let filledTitle = false;
     const first = holder.firstElementChild;
