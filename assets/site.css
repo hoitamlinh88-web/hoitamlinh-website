@@ -187,3 +187,13 @@
 @media(max-width:560px){.ai-logo-fields{grid-template-columns:1fr}}
 .ai-contact-icon{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;background:#6b1d2a;color:#f6e7c1;font-size:22px;transition:opacity .15s,filter .15s}
 .ai-logo-options.is-off .ai-contact-icon{opacity:.35;filter:grayscale(1)}
+.word-import{margin-bottom:22px}
+.word-import-button{display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px dashed #2b579a;background:#f3f6fb;cursor:pointer}
+.word-import-button:hover{background:#e8eef8}
+.word-import-button strong{display:block;color:#2b579a}
+.word-import-button small{display:block;margin-top:3px;color:#5d6862;font-size:13px;line-height:1.45}
+.word-import-icon{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:6px;background:#2b579a;color:#fff;font-size:22px;font-weight:700;font-family:Arial,sans-serif}
+.word-import-status{margin:8px 0 0;padding:9px 12px;background:#eef5f1;color:#1f5a3f;font-size:14px}
+.word-import-status.is-error{background:#fbeaea;color:#a32828}
+.rich-editor img{max-width:100%;height:auto}
+.rich-editor table{border-collapse:collapse;margin:14px 0}.rich-editor td,.rich-editor th{border:1px solid #ccd3ce;padding:6px 8px}
