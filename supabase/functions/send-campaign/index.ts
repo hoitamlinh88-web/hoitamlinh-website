@@ -4,6 +4,7 @@
 //   { action: "cancel", campaign_id }            -> cancel a scheduled campaign
 //   { action: "reply", phone, body }             -> send one text from the inbox
 //   { action: "inbox_webhook" }                  -> URL to paste into the Twilio Messaging Service
+// The email-inbox function may also send a campaign it created (header x-internal-key).
 // Secrets: TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET, TWILIO_MESSAGING_SERVICE_SID
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -47,6 +48,12 @@ async function webhookToken(purpose: string) {
   return [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 40);
 }
 
+// Lets the email-inbox function send a campaign it created (same derivation there).
+async function internalKey() {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`internal-send:${SERVICE_KEY}`));
+  return [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function twilio(path: string, form: URLSearchParams) {
   const response = await fetch(`${TWILIO_API}/${path}`, {
     method: 'POST',
@@ -73,15 +80,20 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
-  // Who is calling? Must be an active admin.
+  // Who is calling? Must be an active admin, or the email-inbox function (email -> SMS auto-send).
   const admin = createClient(SUPABASE_URL, SERVICE_KEY);
-  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
-  const { data: userData } = token ? await admin.auth.getUser(token) : { data: null };
-  if (!userData?.user) return json({ error: 'Chưa đăng nhập.' }, 401);
-  const { data: profile } = await admin.from('profiles').select('role,is_active').eq('id', userData.user.id).single();
-  if (profile?.role !== 'admin' || !profile?.is_active) return json({ error: 'Chỉ admin mới được gửi tin.' }, 403);
+  const internal = req.headers.get('x-internal-key') === await internalKey();
+  let userData: { user: { id: string } } | null = null;
+  if (!internal) {
+    const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+    userData = token ? (await admin.auth.getUser(token)).data as { user: { id: string } } | null : null;
+    if (!userData?.user) return json({ error: 'Chưa đăng nhập.' }, 401);
+    const { data: profile } = await admin.from('profiles').select('role,is_active').eq('id', userData.user.id).single();
+    if (profile?.role !== 'admin' || !profile?.is_active) return json({ error: 'Chỉ admin mới được gửi tin.' }, 403);
+  }
 
   const payload = await req.json().catch(() => ({}));
+  if (internal && payload.action) return json({ error: 'Not allowed' }, 403); // email-inbox may only send a campaign
   const configured = Boolean(TWILIO_SID && TWILIO_KEY_SID && TWILIO_KEY_SECRET && TWILIO_SERVICE);
   if (payload.action === 'status') return json({ configured });
   if (!configured) return json({ error: 'Chưa cài Twilio (thiếu TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET hoặc TWILIO_MESSAGING_SERVICE_SID).' }, 500);
@@ -102,7 +114,7 @@ Deno.serve(async req => {
       if (sent.code === 21610 && member) await admin.from('members').update({ sms_opt_in: false }).eq('id', member.id);
       return json({ error: `${sent.code ?? ''} ${sent.message ?? 'Lỗi Twilio'}`.trim() }, 502);
     }
-    await admin.from('sms_messages').insert({ direction: 'out', phone: to, body, member_id: member?.id ?? null, provider_message_id: sent.sid, status: sent.status ?? 'queued', is_read: true, sent_by: userData.user.id });
+    await admin.from('sms_messages').insert({ direction: 'out', phone: to, body, member_id: member?.id ?? null, provider_message_id: sent.sid, status: sent.status ?? 'queued', is_read: true, sent_by: userData!.user.id });
     return json({ ok: true });
   }
 
