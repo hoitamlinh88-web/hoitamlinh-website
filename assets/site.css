@@ -197,3 +197,20 @@
 .word-import-status.is-error{background:#fbeaea;color:#a32828}
 .rich-editor img{max-width:100%;height:auto}
 .rich-editor table{border-collapse:collapse;margin:14px 0}.rich-editor td,.rich-editor th{border:1px solid #ccd3ce;padding:6px 8px}
+.email-sms-body{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:18px 20px}
+.email-sms-col h3{margin:18px 0 8px;font-size:16px}.email-sms-col .section-row h3{margin:0 0 8px}
+.email-sms-switch{display:flex;align-items:center;gap:9px;font-size:15px;cursor:pointer}.email-sms-switch input{width:18px;height:18px;margin:0}
+.email-sms-mode{margin:14px 0 0;padding:10px 12px;border:1px solid #dce2de}.email-sms-mode legend{padding:0 4px;color:#5a645f;font-size:13px;font-weight:700}
+.email-sms-mode label{display:flex;gap:9px;padding:7px 0;cursor:pointer}.email-sms-mode input{margin-top:4px}.email-sms-mode span,.email-sms-mode strong,.email-sms-mode small{display:block}.email-sms-mode small{color:#69736e;font-size:13px}
+.email-sms.is-off .email-sms-mode{opacity:.5}
+.email-sms-sender-form{display:grid;grid-template-columns:1.3fr 1fr auto;gap:8px}.email-sms-sender-form input{height:40px;padding:6px 10px;border:1px solid #cbd2ce;font:inherit;min-width:0}
+#email-sms-sender-list{margin-top:10px;border:1px solid #e1e5e2}
+.email-sms-sender,.email-sms-log-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-bottom:1px solid #edf0ee}.email-sms-sender:last-child,.email-sms-log-row:last-child{border-bottom:0}
+.email-sms-sender span,.email-sms-sender small,.email-sms-log-row span:first-child,.email-sms-log-row small{display:block}.email-sms-sender small,.email-sms-log-row small{color:#6d7771;font-size:13px}
+.email-sms-sender button{border:0;background:transparent;color:#9b352f;font:inherit;font-weight:700;cursor:pointer}
+#email-sms-log{border:1px solid #e1e5e2;max-height:300px;overflow:auto}
+.email-sms-setup{margin-top:16px;padding:10px 12px;border:1px dashed #8da49a;background:#f6f9f7}.email-sms-setup summary{font-weight:700;color:#216358;cursor:pointer}.email-sms-setup ol{padding-left:20px;line-height:1.55}
+.email-sms-setup textarea{width:100%;margin:10px 0 8px;padding:8px;border:1px solid #cbd2ce;font:12px/1.4 ui-monospace,Menlo,monospace}
+.email-sms-status{margin:0 20px 18px;padding:9px 12px;background:#eef5f1;color:#1f5a3f}.email-sms-status.is-error{background:#fbeaea;color:#a32828}
+.campaign-draft-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.campaign-draft-actions[hidden]{display:none}
+@media(max-width:900px){.email-sms-body{grid-template-columns:1fr}.email-sms-sender-form{grid-template-columns:1fr}}

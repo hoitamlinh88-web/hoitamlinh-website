@@ -178,6 +178,7 @@ function renderCampaignDetail() {
   }).join('') : '<tr><td colspan="4">Không có ai trong mục này.</td></tr>';
 }
 
+let detailCampaignId = null;
 async function openCampaignDetail(campaignId) {
   const dialog = document.querySelector('#campaign-detail');
   const campaign = campaigns.find(item => item.id === campaignId);
@@ -187,6 +188,8 @@ async function openCampaignDetail(campaignId) {
   document.querySelector('#campaign-detail-rows').innerHTML = '<tr><td colspan="4">Đang tải...</td></tr>';
   document.querySelector('#campaign-detail-tabs').innerHTML = '';
   detailFilter = 'all';
+  detailCampaignId = campaignId;
+  document.querySelector('#campaign-draft-actions').hidden = campaign?.status !== 'draft';
   dialog.showModal();
   if (access.preview) { detailRows = []; renderCampaignDetail(); return; }
   const [recipientResult, campaignResult] = await Promise.all([
@@ -203,6 +206,43 @@ async function openCampaignDetail(campaignId) {
   document.querySelector('#campaign-detail-message').textContent = info ? info.message + (info.media_url ? '\n[Có hình đính kèm]' : '') : '';
   renderCampaignDetail();
 }
+
+// Drafts (for example ones made from an email) can be sent or deleted from their detail view.
+document.querySelector('#campaign-draft-send').addEventListener('click', async () => {
+  const button = document.querySelector('#campaign-draft-send');
+  const count = detailRows.filter(row => row.status === 'pending').length;
+  if (!count) return showNotice('Bản nháp này không còn người nhận nào.', 'error');
+  if (!window.confirm(`Gửi tin nhắn này tới ${count} hội viên ngay bây giờ?\nTin đã gửi thì không thu hồi được.`)) return;
+  if (access.preview) return showNotice('Bản xem trước: không gửi thật.', 'info');
+  button.disabled = true;
+  button.textContent = 'Đang gửi...';
+  try {
+    const { data, error } = await supabase.functions.invoke('send-campaign', { body: { campaign_id: detailCampaignId } });
+    if (error) {
+      let message = error.message;
+      try { message = (await error.context.json()).error || message; } catch { /* keep default */ }
+      throw new Error(message);
+    }
+    showNotice(`Đã gửi ${data.sent} tin${data.failed ? `, ${data.failed} lỗi` : ''}${data.opted_out + data.skipped ? `, ${data.opted_out + data.skipped} không gửi (Inactive/STOP)` : ''}.`, data.failed ? 'info' : 'success');
+    await loadData();
+    openCampaignDetail(detailCampaignId);
+  } catch (error) {
+    showNotice(error.message, 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Gửi ngay';
+  }
+});
+document.querySelector('#campaign-draft-delete').addEventListener('click', async () => {
+  if (!window.confirm('Xóa bản nháp này? Tin chưa gửi nên không ai nhận được.')) return;
+  if (!access.preview) {
+    const { error } = await supabase.from('message_campaigns').delete().eq('id', detailCampaignId).eq('status', 'draft');
+    if (error) return showNotice(error.message, 'error');
+  }
+  document.querySelector('#campaign-detail').close();
+  showNotice('Đã xóa bản nháp.');
+  await loadData();
+});
 
 document.querySelector('#campaign-detail-close').addEventListener('click', () => document.querySelector('#campaign-detail').close());
 document.querySelector('#campaign-detail').addEventListener('click', event => { if (event.target.id === 'campaign-detail') event.target.close(); });
