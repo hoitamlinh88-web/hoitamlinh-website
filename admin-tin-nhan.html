@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tin nhắn hội viên - Hội Tâm Linh</title>
-  <link rel="stylesheet" href="assets/site.css?v=20261202f">
+  <link rel="stylesheet" href="assets/site.css?v=20261204a">
 </head>
 <body class="admin-body">
   <div class="admin-topbar">
@@ -112,6 +112,51 @@
         <div class="panel-heading"><div><h2>Chiến dịch đã tạo</h2><p>Bấm vào một chiến dịch để xem số nào đã tới máy, số nào bị lỗi.</p></div></div>
         <div id="campaign-list"><p class="empty-state">Chưa có chiến dịch.</p></div>
       </section>
+
+      <section class="admin-panel email-sms" id="email-sms">
+        <div class="panel-heading"><div>
+          <h2>Gửi tin nhắn bằng email</h2>
+          <p>Người được phép gửi email tới <strong>hoitamlinh88+tinnhan@gmail.com</strong>: <b>tiêu đề</b> là tên đợt gửi, <b>nội dung email</b> là tin nhắn, <b>hình đính kèm</b> gửi kèm dạng MMS. Muốn gửi riêng một group, ghi tên group trong ngoặc vuông ở đầu tiêu đề, ví dụ: <em>[Ban Tiếp Tân] Họp tối thứ Sáu</em>. Hệ thống trả lời lại email cho người gửi biết kết quả.</p>
+        </div></div>
+        <div class="email-sms-body">
+          <div class="email-sms-col">
+            <label class="email-sms-switch"><input type="checkbox" id="email-sms-enabled"> <strong>Bật nhận lệnh gửi tin qua email</strong></label>
+            <fieldset class="email-sms-mode">
+              <legend>Khi nhận email hợp lệ</legend>
+              <label><input type="radio" name="email-sms-mode" value="draft"> <span><strong>Tạo bản nháp, admin duyệt rồi mới gửi</strong><small>Khuyên dùng. Bản nháp hiện trong "Chiến dịch đã tạo", bấm vào để xem và bấm "Gửi ngay".</small></span></label>
+              <label><input type="radio" name="email-sms-mode" value="auto"> <span><strong>Gửi ngay cho hội viên</strong><small>Không qua bước duyệt. Tin đã gửi thì không thu hồi được.</small></span></label>
+            </fieldset>
+            <h3>Email được phép ra lệnh gửi tin</h3>
+            <form class="email-sms-sender-form" id="email-sms-sender-form">
+              <input type="email" id="email-sms-sender-email" placeholder="email@gmail.com" required>
+              <input type="text" id="email-sms-sender-name" placeholder="Tên (không bắt buộc)">
+              <button class="button primary" type="submit">Thêm</button>
+            </form>
+            <div id="email-sms-sender-list"></div>
+            <p class="message-hint">Email từ địa chỉ khác bị bỏ qua và không được trả lời.</p>
+          </div>
+          <div class="email-sms-col">
+            <div class="section-row"><h3>Email nhận gần đây</h3><button type="button" id="email-sms-refresh-log">Tải lại</button></div>
+            <div id="email-sms-log"></div>
+            <details class="email-sms-setup">
+              <summary>Cài đặt Gmail (chỉ làm một lần)</summary>
+              <ol>
+                <li>Đăng nhập Gmail <strong>hoitamlinh88@gmail.com</strong> trên trình duyệt, rồi mở <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> để tạo dự án mới.</li>
+                <li>Bấm nút bên dưới để lấy đoạn mã, bấm "Chép đoạn mã", rồi xóa hết chữ có sẵn trong trang Apps Script và dán đoạn mã vào. Bấm biểu tượng Lưu (đĩa mềm).</li>
+                <li>Ở ô chọn hàm phía trên, chọn <strong>batDau</strong> rồi bấm <strong>Run / Chạy</strong>. Google hỏi quyền: chọn tài khoản hoitamlinh88, bấm <em>Advanced / Nâng cao</em> → <em>Go to … (unsafe)</em> → <em>Allow / Cho phép</em>.</li>
+                <li>Xong. Từ giờ Gmail tự kiểm tra mỗi phút. Thử gửi một email từ địa chỉ đã được phép tới hoitamlinh88+tinnhan@gmail.com.</li>
+              </ol>
+              <button class="button secondary" type="button" id="email-sms-show-code">Hiện đoạn mã cài đặt</button>
+              <div id="email-sms-code-box" hidden>
+                <textarea id="email-sms-code" rows="10" readonly></textarea>
+                <button class="button primary" type="button" id="email-sms-copy">Chép đoạn mã</button>
+                <p class="message-hint">Đoạn mã có mã bí mật riêng của Hội. Đừng gửi cho người khác.</p>
+              </div>
+            </details>
+          </div>
+        </div>
+        <p class="email-sms-status" id="email-sms-status" role="status" hidden></p>
+      </section>
       <dialog class="ai-image-dialog" id="ai-image-dialog" aria-labelledby="ai-image-title">
         <form method="dialog" id="ai-image-form">
           <header class="ai-image-head">
@@ -197,7 +242,12 @@
       </dialog>
       <dialog class="campaign-detail" id="campaign-detail" aria-labelledby="campaign-detail-title">
         <header class="campaign-detail-head">
-          <div><h2 id="campaign-detail-title">Chiến dịch</h2><small id="campaign-detail-meta"></small></div>
+          <div><h2 id="campaign-detail-title">Chiến dịch</h2><small id="campaign-detail-meta"></small>
+            <div class="campaign-draft-actions" id="campaign-draft-actions" hidden>
+              <button class="button primary" type="button" id="campaign-draft-send">Gửi ngay</button>
+              <button class="button secondary" type="button" id="campaign-draft-delete">Xóa bản nháp</button>
+            </div>
+          </div>
           <button type="button" class="campaign-detail-close" id="campaign-detail-close" aria-label="Đóng">×</button>
         </header>
         <div class="campaign-detail-message" id="campaign-detail-message"></div>
@@ -212,6 +262,7 @@
       <div class="editor-notice" id="message-notice" role="status" hidden></div>
     </main>
   </div>
-  <script type="module" src="assets/messaging.js?v=20261202f"></script>
+  <script type="module" src="assets/messaging.js?v=20261204a"></script>
+  <script type="module" src="assets/email-sms.js?v=20261204a"></script>
 </body>
 </html>
