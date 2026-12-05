@@ -68,49 +68,52 @@ function tidy(line: string) {
     .replace(/\s+([,.:;!?])/g, '$1')         // "Bảy ,Ngày" -> "Bảy,Ngày"
     .replace(/,(?=[^\s\d])/g, ', ')          // "Bảy,Ngày"  -> "Bảy, Ngày"
     .replace(/(\d)\s*(?:[–—]|-{2,})\s*(\d)/g, '$1–$2')  // time ranges: "4:30--6:00" -> "4:30–6:00"
+    .replace(/([.!?])(?=\p{Lu})/gu, (dot, _p, offset, whole) => /https?:/.test(whole) ? dot : `${dot} `) // "tối.Họp" -> "tối. Họp"
     .replace(/“\s+/g, '“').replace(/\s+”/g, '”')
     .replace(/(“[^“”]*?)\s*[“"]\s*$/, '$1”')     // closing quote typed as “
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
 
-const isDayHeading = (line: string) => /^(thu\s*(hai|ba|tu|nam|sau|bay|[2-7])|chu\s*nhat)\b.*\d/.test(flat(line).replace(/^[\s*]+/, ''));
+const isDayHeading = (line: string) => /^(thu\s*(hai|ba|tu|nam|sau|bay|[2-7])|chu\s*nhat)\b.*ngay\s*\d/.test(flat(line).replace(/^[\s*]+/, ''));
 const isNoteStart = (line: string) => /^[\s*]*luu\s*y\b/.test(flat(line));
 const isRememberList = (line: string) => /nhung\s*ngay\s*can\s*(ghi\s*)?nho|ngay\s*can\s*ghi\s*nho/.test(flat(line));
 const isSignOff = (line: string) => /^[\s*]*(ngay\s*:\s*\d|bch\b|ban\s*chap\s*hanh\b)/.test(flat(line));
 const isStars = (line: string) => /^\s*\*{3,}\s*$/.test(line);
 
 // Returns the text to send, or null when the email is not in the usual layout.
+// Every day block ("Thứ Sáu, Ngày 13 …" Zoom meeting, "Thứ Bảy, Ngày 14 …" program) is kept, in
+// email order, plus any "Lưu ý"; reading stops at "Những ngày cần ghi nhớ" or the sign-off.
 export function extractAnnouncement(raw: string): string | null {
   const lines = String(raw || '').replace(/\r\n?/g, '\n').split('\n');
-  const start = lines.findIndex(isDayHeading);
-  if (start === -1) return null;
-
-  const program: string[] = [];
-  let index = start;
-  for (; index < lines.length; index++) {
-    const line = lines[index];
-    if (index > start && (isStars(line) || isNoteStart(line) || isRememberList(line) || isSignOff(line))) break;
+  const blocks: string[][] = [];
+  const notes: string[][] = [];
+  let current: string[] | null = null;
+  for (const line of lines) {
+    if (isRememberList(line) || isSignOff(line)) break;
+    if (isStars(line)) { current = null; continue; }
+    if (isNoteStart(line)) { current = []; notes.push(current); }
+    else if (isDayHeading(line)) { current = []; blocks.push(current); }
+    if (!current) continue;   // Hội name, address, "SINH HOẠT" … before / between blocks
     const text = tidy(line);
-    if (text) program.push(text);
+    if (text) current.push(text);
   }
-  if (program.length < 2) return null;
+  const days = blocks.filter(block => block.length >= 2);
+  if (!days.length) return null;
+  const noteText = notes.filter(note => note.length)
+    .map(note => note.join(' ').replace(/^lưu\s*ý\s*:?\s*/i, 'Lưu ý: '));
+  return [...days.map(block => block.join('\n')), ...noteText].join('\n\n').trim();
+}
 
-  // "Lưu ý" paragraphs (one or more), joined into running text: the email wraps them mid-sentence.
-  const notes: string[] = [];
-  for (let i = index; i < lines.length; i++) {
-    if (!isNoteStart(lines[i])) continue;
-    const parts: string[] = [];
-    for (let j = i; j < lines.length; j++) {
-      if (j > i && (isStars(lines[j]) || isNoteStart(lines[j]) || isRememberList(lines[j]) || isSignOff(lines[j]))) break;
-      const text = tidy(lines[j]);
-      if (text) parts.push(text);
-    }
-    if (parts.length) notes.push(parts.join(' ').replace(/^lưu\s*ý\s*:?\s*/i, 'Lưu ý: '));
+// Dates of the day headings ("Ngày 5 Tháng 12, 2026"), as YYYY-MM-DD.
+export function eventDates(text: string) {
+  const dates: string[] = [];
+  for (const line of text.split('\n')) {
+    if (!isDayHeading(line)) continue;
+    const match = flat(line).match(/ngay\s*(\d{1,2})\s*thang\s*(\d{1,2})\s*,?\s*(?:nam\s*)?(\d{4})/);
+    if (match) dates.push(`${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`);
   }
-
-  const [heading, ...rest] = program;
-  return [heading, '', ...rest, ...(notes.length ? ['', ...notes] : [])].join('\n').trim();
+  return dates.sort();
 }
 
 // True when the email looks like the weekly Hội newsletter (so the whole body must not go out as is).
@@ -166,16 +169,68 @@ async function aiExtract(body: string): Promise<{ text: string | null; note: str
 }
 
 // Rules first; ChatGPT only when the email is the newsletter but the rules could not read it,
-// or the text is too long for one message.
-async function messageFrom(body: string): Promise<{ text: string; how: string }> {
+// or the text is too long for one message. weekly = the weekly activity email (gets scheduled).
+async function messageFrom(body: string): Promise<{ text: string; how: string; weekly: boolean }> {
   const cleaned = cleanBody(body);
   const ruled = extractAnnouncement(cleaned);
-  if (ruled && ruled.length <= MAX_TEXT) return { text: ruled, how: 'quy tắc' };
-  if (!ruled && !looksLikeNewsletter(cleaned) && cleaned.length <= MAX_TEXT) return { text: cleaned, how: 'nguyên văn' };
+  const newsletter = Boolean(ruled) || looksLikeNewsletter(cleaned);
+  if (ruled && ruled.length <= MAX_TEXT) return { text: ruled, how: 'quy tắc', weekly: true };
+  if (!newsletter && cleaned.length <= MAX_TEXT) return { text: cleaned, how: 'nguyên văn', weekly: false };
   const ai = await aiExtract(cleaned);
-  if (ai.text) return { text: ai.text, how: ai.note };
-  return { text: ruled || cleaned, how: `quy tắc (${ai.note})` };
+  if (ai.text) return { text: ai.text, how: ai.note, weekly: newsletter };
+  return { text: ruled || cleaned, how: `quy tắc (${ai.note})`, weekly: newsletter };
 }
+
+// --- schedule start
+// Weekly activity messages go out at 10:00 sáng thứ Sáu (giờ California) of the week of the
+// first activity in the email: Friday itself, or the Friday before a Saturday/Sunday program.
+export const HOI_TZ = 'America/Los_Angeles';
+const SEND_HOUR = 10;
+const MIN_LEAD_MINUTES = 16; // Twilio schedules only 15+ minutes ahead
+
+function zoneParts(at: Date) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: HOI_TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(at).map(part => [part.type, part.value]));
+  return { y: +parts.year, m: +parts.month, d: +parts.day, h: +parts.hour, min: +parts.minute, s: +parts.second };
+}
+function zoneTime(y: number, m: number, d: number, h: number) {
+  const guess = Date.UTC(y, m - 1, d, h);
+  const p = zoneParts(new Date(guess));
+  const offset = Date.UTC(p.y, p.m - 1, p.d, p.h, p.min, p.s) - guess;
+  return new Date(guess - offset);
+}
+const dayKey = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+// { when: 'schedule', sendAt } | { when: 'now', why } | { when: 'draft', why }
+export function weeklyPlan(dates: string[], now = new Date()) {
+  const today = zoneParts(now);
+  const todayKey = dayKey(today.y, today.m, today.d);
+  let friday: Date;
+  if (dates.length) {
+    const last = dates[dates.length - 1];
+    if (last < todayKey) {
+      const [ly, lm, ld] = last.split('-').map(Number);
+      return { when: 'draft' as const, why: `ngày sinh hoạt (${ld}/${lm}/${ly}) đã qua` };
+    }
+    const [y, m, d] = dates[0].split('-').map(Number);
+    const back = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() - 5 + 7) % 7;
+    const f = new Date(Date.UTC(y, m - 1, d - back));
+    friday = zoneTime(f.getUTCFullYear(), f.getUTCMonth() + 1, f.getUTCDate(), SEND_HOUR);
+  } else {
+    // No date found: this week's Friday (Saturday/Sunday count as after it).
+    const weekday = new Date(Date.UTC(today.y, today.m - 1, today.d)).getUTCDay();
+    const back = (weekday - 5 + 7) % 7;
+    const f = new Date(Date.UTC(today.y, today.m - 1, today.d - (back <= 2 ? back : back - 7)));
+    friday = zoneTime(f.getUTCFullYear(), f.getUTCMonth() + 1, f.getUTCDate(), SEND_HOUR);
+  }
+  const minutesAhead = (friday.getTime() - now.getTime()) / 60000;
+  if (minutesAhead < MIN_LEAD_MINUTES) return { when: 'now' as const, why: 'đã qua 10 giờ sáng thứ Sáu nên gửi ngay' };
+  if (minutesAhead > 35 * 24 * 60) return { when: 'draft' as const, why: 'ngày gửi còn hơn 35 ngày, quá xa để hẹn giờ' };
+  return { when: 'schedule' as const, sendAt: friday.toISOString() };
+}
+export const showTime = (iso: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: HOI_TZ, weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+export const isPrayer = (text: string) => /cau\s*nguyen/.test(flat(text));
+// --- schedule end
 
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -294,24 +349,41 @@ Deno.serve(async req => {
   if (recipientError) { await log('failed', recipientError.message, campaign.id); return json({ done: false, error: recipientError.message }, 500); }
 
   const who = sender.name ? `${sender.name} (${fromEmail})` : fromEmail;
-  if (!settings.auto_send) {
-    await log('draft', `Bản nháp cho ${recipients.length} người (${audienceLabel}) · lấy nội dung: ${picked.how}`, campaign.id);
-    return json({ done: true, status: 'draft', reply: `Hội Tâm Linh đã nhận email của ${who}.\n\nĐã tạo BẢN NHÁP tin nhắn "${title}" cho ${recipients.length} hội viên (${audienceLabel})${mediaUrl ? ', có kèm hình' : ''}. Tin CHƯA được gửi.\n\nQuản trị viên vào ${ADMIN_PAGE}, bấm vào chiến dịch trong mục "Chiến dịch đã tạo" để xem lại và bấm "Gửi ngay".${imageNote}\n\nNội dung tin nhắn:\n----------\n${text}\n----------` });
+  const contentNote = `\n\nNội dung tin nhắn:\n----------\n${text}\n----------`;
+
+  // What to do with it:
+  //   weekly activity email      -> hẹn giờ 10:00 sáng thứ Sáu (or now / draft, see weeklyPlan)
+  //   email about "cầu nguyện"   -> gửi ngay
+  //   anything else              -> the admin's setting (draft to approve, or send now)
+  let plan: { when: 'schedule'; sendAt: string } | { when: 'now' | 'draft'; why: string };
+  if (picked.weekly) plan = weeklyPlan(eventDates(text));
+  else if (isPrayer(`${subject}\n${text}`)) plan = { when: 'now', why: 'email cầu nguyện được gửi ngay' };
+  else plan = settings.auto_send ? { when: 'now', why: 'chế độ gửi ngay' } : { when: 'draft', why: '' };
+
+  if (plan.when === 'draft') {
+    await log('draft', `Bản nháp cho ${recipients.length} người (${audienceLabel})${plan.why ? ` · ${plan.why}` : ''} · lấy nội dung: ${picked.how}`, campaign.id);
+    return json({ done: true, status: 'draft', reply: `Hội Tâm Linh đã nhận email của ${who}.\n\nĐã tạo BẢN NHÁP tin nhắn "${title}" cho ${recipients.length} hội viên (${audienceLabel})${mediaUrl ? ', có kèm hình' : ''}. Tin CHƯA được gửi${plan.why ? ` (${plan.why})` : ''}.\n\nQuản trị viên vào ${ADMIN_PAGE}, bấm vào chiến dịch trong mục "Chiến dịch đã tạo" để xem lại và bấm "Gửi ngay".${imageNote}${contentNote}` });
   }
 
-  // Send right away through the same function the admin page uses.
+  // Send (or schedule with Twilio) through the same function the admin page uses.
+  const sendAt = plan.when === 'schedule' ? plan.sendAt : null;
   const response = await fetch(`${SUPABASE_URL}/functions/v1/send-campaign`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-internal-key': await internalKey() },
-    body: JSON.stringify({ campaign_id: campaign.id })
+    body: JSON.stringify(sendAt ? { campaign_id: campaign.id, send_at: sendAt } : { campaign_id: campaign.id })
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     await log('failed', result.error || `send-campaign ${response.status}`, campaign.id);
-    return json({ done: true, status: 'failed', reply: `Hội Tâm Linh: đã tạo tin nhắn "${title}" nhưng gửi bị lỗi: ${result.error || response.status}. Quản trị viên vào ${ADMIN_PAGE} để xem và gửi lại.` });
+    return json({ done: true, status: 'failed', reply: `Hội Tâm Linh: đã tạo tin nhắn "${title}" nhưng ${sendAt ? 'hẹn giờ' : 'gửi'} bị lỗi: ${result.error || response.status}. Quản trị viên vào ${ADMIN_PAGE} để xem và gửi lại.${contentNote}` });
   }
-  await log('sent', `Đã gửi ${result.sent ?? 0}, lỗi ${result.failed ?? 0}, không gửi ${(result.opted_out ?? 0) + (result.skipped ?? 0)} · lấy nội dung: ${picked.how}`, campaign.id);
-  return json({ done: true, status: 'sent', reply: `Hội Tâm Linh đã nhận email của ${who} và đã GỬI tin nhắn "${title}" tới ${result.sent ?? 0} hội viên (${audienceLabel}).${result.failed ? ` ${result.failed} số bị lỗi.` : ''}\n\nXem chi tiết tại ${ADMIN_PAGE}.${imageNote}\n\nNội dung đã gửi:\n----------\n${text}\n----------` });
+  const errors = result.failed ? ` ${result.failed} số bị lỗi.` : '';
+  if (sendAt) {
+    await log('scheduled', `Hẹn gửi ${showTime(sendAt)} cho ${result.scheduled ?? 0} người (${audienceLabel}) · lấy nội dung: ${picked.how}`, campaign.id);
+    return json({ done: true, status: 'scheduled', reply: `Hội Tâm Linh đã nhận email sinh hoạt của ${who}.\n\nĐã HẸN GIỜ gửi tin nhắn "${title}" tới ${result.scheduled ?? 0} hội viên (${audienceLabel}) lúc ${showTime(sendAt)} (giờ California).${errors}\n\nMuốn hủy, quản trị viên vào ${ADMIN_PAGE} và bấm "Hủy hẹn" ở chiến dịch này trước giờ gửi (muốn sửa thì hủy rồi gửi lại email).${imageNote}${contentNote}` });
+  }
+  await log('sent', `Đã gửi ${result.sent ?? 0}, lỗi ${result.failed ?? 0}, không gửi ${(result.opted_out ?? 0) + (result.skipped ?? 0)} · ${plan.why} · lấy nội dung: ${picked.how}`, campaign.id);
+  return json({ done: true, status: 'sent', reply: `Hội Tâm Linh đã nhận email của ${who} và đã GỬI NGAY tin nhắn "${title}" tới ${result.sent ?? 0} hội viên (${audienceLabel}) (${plan.why}).${errors}\n\nXem chi tiết tại ${ADMIN_PAGE}.${imageNote}${contentNote}` });
 });
 
 // Shared with send-campaign so it accepts this function's calls without a signed-in admin.
