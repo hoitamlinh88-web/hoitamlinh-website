@@ -54,6 +54,129 @@ function cleanBody(raw: string) {
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+// --- extract start (kept free of Deno APIs so it can be tested with node)
+// The weekly Ban Chấp Hành email has: Hội name, logo, address, phone, a "SINH HOẠT" heading, the
+// program (from "Thứ Bảy, Ngày …" to the speaker), sometimes a "Lưu ý", then "Những ngày cần ghi
+// nhớ", the date and "BCH HTL". Only the program and the Lưu ý go out as the text message.
+const flat = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
+const letters = (value: string) => flat(value).replace(/[^a-z0-9]/g, '');
+
+function tidy(line: string) {
+  return line
+    .replace(/[   \t]/g, ' ')
+    .replace(/^[\s*•·]+/, '')               // leading stars / bullets
+    .replace(/\s+([,.:;!?])/g, '$1')         // "Bảy ,Ngày" -> "Bảy,Ngày"
+    .replace(/,(?=[^\s\d])/g, ', ')          // "Bảy,Ngày"  -> "Bảy, Ngày"
+    .replace(/(\d)\s*(?:[–—]|-{2,})\s*(\d)/g, '$1–$2')  // time ranges: "4:30--6:00" -> "4:30–6:00"
+    .replace(/“\s+/g, '“').replace(/\s+”/g, '”')
+    .replace(/(“[^“”]*?)\s*[“"]\s*$/, '$1”')     // closing quote typed as “
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+const isDayHeading = (line: string) => /^(thu\s*(hai|ba|tu|nam|sau|bay|[2-7])|chu\s*nhat)\b.*\d/.test(flat(line).replace(/^[\s*]+/, ''));
+const isNoteStart = (line: string) => /^[\s*]*luu\s*y\b/.test(flat(line));
+const isRememberList = (line: string) => /nhung\s*ngay\s*can\s*(ghi\s*)?nho|ngay\s*can\s*ghi\s*nho/.test(flat(line));
+const isSignOff = (line: string) => /^[\s*]*(ngay\s*:\s*\d|bch\b|ban\s*chap\s*hanh\b)/.test(flat(line));
+const isStars = (line: string) => /^\s*\*{3,}\s*$/.test(line);
+
+// Returns the text to send, or null when the email is not in the usual layout.
+export function extractAnnouncement(raw: string): string | null {
+  const lines = String(raw || '').replace(/\r\n?/g, '\n').split('\n');
+  const start = lines.findIndex(isDayHeading);
+  if (start === -1) return null;
+
+  const program: string[] = [];
+  let index = start;
+  for (; index < lines.length; index++) {
+    const line = lines[index];
+    if (index > start && (isStars(line) || isNoteStart(line) || isRememberList(line) || isSignOff(line))) break;
+    const text = tidy(line);
+    if (text) program.push(text);
+  }
+  if (program.length < 2) return null;
+
+  // "Lưu ý" paragraphs (one or more), joined into running text: the email wraps them mid-sentence.
+  const notes: string[] = [];
+  for (let i = index; i < lines.length; i++) {
+    if (!isNoteStart(lines[i])) continue;
+    const parts: string[] = [];
+    for (let j = i; j < lines.length; j++) {
+      if (j > i && (isStars(lines[j]) || isNoteStart(lines[j]) || isRememberList(lines[j]) || isSignOff(lines[j]))) break;
+      const text = tidy(lines[j]);
+      if (text) parts.push(text);
+    }
+    if (parts.length) notes.push(parts.join(' ').replace(/^lưu\s*ý\s*:?\s*/i, 'Lưu ý: '));
+  }
+
+  const [heading, ...rest] = program;
+  return [heading, '', ...rest, ...(notes.length ? ['', ...notes] : [])].join('\n').trim();
+}
+
+// True when the email looks like the weekly Hội newsletter (so the whole body must not go out as is).
+export function looksLikeNewsletter(raw: string) {
+  const text = flat(String(raw || ''));
+  return /brookhurst|nhung\s*ngay\s*can|sinh\s*hoat|bch\s*htl|714[\s.-]*534[\s.-]*4210/.test(text);
+}
+
+// Every line ChatGPT returns must come from the email (spacing and punctuation may differ).
+export function onlyFromSource(result: string, source: string) {
+  const haystack = letters(source);
+  return result.split('\n').every(line => !letters(line) || haystack.includes(letters(line)));
+}
+// --- extract end
+
+const OPENAI_KEY = Deno.env.get('OPENAI_API_KEY') ?? '';
+const TEXT_MODELS = [Deno.env.get('OPENAI_TEXT_MODEL'), 'gpt-5-mini', 'gpt-4.1-mini', 'gpt-4o-mini']
+  .filter((model, index, list): model is string => Boolean(model) && list.indexOf(model) === index);
+const AI_RULES = `Bạn trích nội dung tin nhắn SMS từ email thông báo của Hội Tâm Linh (do Ban Chấp Hành gửi).
+Quy tắc:
+1. CHỈ chép lại chữ có trong email, không thêm, không viết lại, không dịch, không tóm tắt.
+2. Lấy phần chương trình sinh hoạt: bắt đầu từ dòng ngày (ví dụ "Thứ Bảy, Ngày 5 Tháng 12, 2026"), gồm các giờ và hoạt động, đề tài, thuyết trình viên.
+3. Nếu có đoạn "Lưu ý", lấy nguyên đoạn đó, nối thành một đoạn liền (bỏ xuống dòng giữa câu), bắt đầu bằng "Lưu ý:".
+4. BỎ: tên Hội, logo/hình, địa chỉ, số điện thoại, dòng "SINH HOẠT", các dòng ***, mục "Những ngày cần ghi nhớ" và các ngày trong đó, ngày viết email, chữ ký (BCH HTL), lời chào hỏi đầu/cuối thư.
+5. Mỗi giờ/hoạt động một dòng. Sửa khoảng trắng thừa và dấu phẩy đặt sai chỗ, giữ nguyên chữ.
+6. Nếu email chỉ là một tin nhắn ngắn bình thường (không theo mẫu trên), trả lại nguyên nội dung người gửi viết, bỏ chữ ký và phần thư cũ được trích dẫn.
+Chỉ trả lời bằng nội dung tin nhắn, không giải thích.`;
+
+async function aiExtract(body: string): Promise<{ text: string | null; note: string }> {
+  if (!OPENAI_KEY) return { text: null, note: 'chưa cài OPENAI_API_KEY' };
+  for (const model of TEXT_MODELS) {
+    try {
+      const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, messages: [{ role: 'system', content: AI_RULES }, { role: 'user', content: body.slice(0, 12000) }] })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message = String(data?.error?.message || response.status);
+        if (/does not exist|model_not_found|do not have access|must be verified/i.test(message)) continue;
+        return { text: null, note: `ChatGPT lỗi: ${message.slice(0, 120)}` };
+      }
+      const text = String(data?.choices?.[0]?.message?.content || '').replace(/\n{3,}/g, '\n\n').trim();
+      if (!text) return { text: null, note: 'ChatGPT không trả nội dung' };
+      if (!onlyFromSource(text, body)) return { text: null, note: 'ChatGPT thêm chữ không có trong email' };
+      return { text, note: `ChatGPT (${model})` };
+    } catch (error) {
+      return { text: null, note: `ChatGPT lỗi: ${(error as Error).message}` };
+    }
+  }
+  return { text: null, note: 'không có model ChatGPT nào dùng được' };
+}
+
+// Rules first; ChatGPT only when the email is the newsletter but the rules could not read it,
+// or the text is too long for one message.
+async function messageFrom(body: string): Promise<{ text: string; how: string }> {
+  const cleaned = cleanBody(body);
+  const ruled = extractAnnouncement(cleaned);
+  if (ruled && ruled.length <= MAX_TEXT) return { text: ruled, how: 'quy tắc' };
+  if (!ruled && !looksLikeNewsletter(cleaned) && cleaned.length <= MAX_TEXT) return { text: cleaned, how: 'nguyên văn' };
+  const ai = await aiExtract(cleaned);
+  if (ai.text) return { text: ai.text, how: ai.note };
+  return { text: ruled || cleaned, how: `quy tắc (${ai.note})` };
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -112,7 +235,8 @@ Deno.serve(async req => {
     }
   }
 
-  const text = cleanBody(input.body) || subject;
+  const picked = await messageFrom(String(input.body || ''));
+  const text = picked.text || subject;
   if (!text) {
     await log('rejected', 'Email không có nội dung');
     return json({ done: true, status: 'rejected', reply: 'Hội Tâm Linh: email không có nội dung nên chưa tạo tin nhắn. Hãy viết nội dung tin nhắn vào phần thân email.' });
@@ -171,8 +295,8 @@ Deno.serve(async req => {
 
   const who = sender.name ? `${sender.name} (${fromEmail})` : fromEmail;
   if (!settings.auto_send) {
-    await log('draft', `Bản nháp cho ${recipients.length} người (${audienceLabel})`, campaign.id);
-    return json({ done: true, status: 'draft', reply: `Hội Tâm Linh đã nhận email của ${who}.\n\nĐã tạo BẢN NHÁP tin nhắn "${title}" cho ${recipients.length} hội viên (${audienceLabel})${mediaUrl ? ', có kèm hình' : ''}. Tin CHƯA được gửi.\n\nQuản trị viên vào ${ADMIN_PAGE}, bấm vào chiến dịch trong mục "Chiến dịch đã tạo" để xem lại và bấm "Gửi ngay".${imageNote}` });
+    await log('draft', `Bản nháp cho ${recipients.length} người (${audienceLabel}) · lấy nội dung: ${picked.how}`, campaign.id);
+    return json({ done: true, status: 'draft', reply: `Hội Tâm Linh đã nhận email của ${who}.\n\nĐã tạo BẢN NHÁP tin nhắn "${title}" cho ${recipients.length} hội viên (${audienceLabel})${mediaUrl ? ', có kèm hình' : ''}. Tin CHƯA được gửi.\n\nQuản trị viên vào ${ADMIN_PAGE}, bấm vào chiến dịch trong mục "Chiến dịch đã tạo" để xem lại và bấm "Gửi ngay".${imageNote}\n\nNội dung tin nhắn:\n----------\n${text}\n----------` });
   }
 
   // Send right away through the same function the admin page uses.
@@ -186,8 +310,8 @@ Deno.serve(async req => {
     await log('failed', result.error || `send-campaign ${response.status}`, campaign.id);
     return json({ done: true, status: 'failed', reply: `Hội Tâm Linh: đã tạo tin nhắn "${title}" nhưng gửi bị lỗi: ${result.error || response.status}. Quản trị viên vào ${ADMIN_PAGE} để xem và gửi lại.` });
   }
-  await log('sent', `Đã gửi ${result.sent ?? 0}, lỗi ${result.failed ?? 0}, không gửi ${(result.opted_out ?? 0) + (result.skipped ?? 0)}`, campaign.id);
-  return json({ done: true, status: 'sent', reply: `Hội Tâm Linh đã nhận email của ${who} và đã GỬI tin nhắn "${title}" tới ${result.sent ?? 0} hội viên (${audienceLabel}).${result.failed ? ` ${result.failed} số bị lỗi.` : ''}\n\nXem chi tiết tại ${ADMIN_PAGE}.${imageNote}` });
+  await log('sent', `Đã gửi ${result.sent ?? 0}, lỗi ${result.failed ?? 0}, không gửi ${(result.opted_out ?? 0) + (result.skipped ?? 0)} · lấy nội dung: ${picked.how}`, campaign.id);
+  return json({ done: true, status: 'sent', reply: `Hội Tâm Linh đã nhận email của ${who} và đã GỬI tin nhắn "${title}" tới ${result.sent ?? 0} hội viên (${audienceLabel}).${result.failed ? ` ${result.failed} số bị lỗi.` : ''}\n\nXem chi tiết tại ${ADMIN_PAGE}.${imageNote}\n\nNội dung đã gửi:\n----------\n${text}\n----------` });
 });
 
 // Shared with send-campaign so it accepts this function's calls without a signed-in admin.
