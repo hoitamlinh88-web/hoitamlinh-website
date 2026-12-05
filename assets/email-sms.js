@@ -7,7 +7,7 @@ const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const when = value => new Date(value).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
-const LOG_LABELS = { draft: ['Đã tạo bản nháp', 'is-sent'], sent: ['Đã gửi', 'is-delivered'], rejected: ['Không gửi', 'is-pending'], failed: ['Lỗi', 'is-failed'] };
+const LOG_LABELS = { draft: ['Đã tạo bản nháp', 'is-sent'], sent: ['Đã gửi', 'is-delivered'], scheduled: ['Đã hẹn giờ', 'is-sent'], rejected: ['Không gửi', 'is-pending'], failed: ['Lỗi', 'is-failed'] };
 
 function say(message, error = false) {
   const status = $('#email-sms-status');

@@ -214,3 +214,6 @@
 .email-sms-status{margin:0 20px 18px;padding:9px 12px;background:#eef5f1;color:#1f5a3f}.email-sms-status.is-error{background:#fbeaea;color:#a32828}
 .campaign-draft-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.campaign-draft-actions[hidden]{display:none}
 @media(max-width:900px){.email-sms-body{grid-template-columns:1fr}.email-sms-sender-form{grid-template-columns:1fr}}
+
+.email-sms-rules { margin: 0 0 14px; padding-left: 18px; font-size: 0.9rem; line-height: 1.5; }
+.email-sms-rules li { margin-bottom: 6px; }
