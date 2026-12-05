@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tin nhắn hội viên - Hội Tâm Linh</title>
-  <link rel="stylesheet" href="assets/site.css?v=20261204a">
+  <link rel="stylesheet" href="assets/site.css?v=20261205a">
 </head>
 <body class="admin-body">
   <div class="admin-topbar">
@@ -121,8 +121,13 @@
         <div class="email-sms-body">
           <div class="email-sms-col">
             <label class="email-sms-switch"><input type="checkbox" id="email-sms-enabled"> <strong>Bật nhận lệnh gửi tin qua email</strong></label>
+            <ul class="email-sms-rules">
+              <li><strong>Email sinh hoạt hàng tuần</strong> (có dòng "Thứ …, Ngày …"): chỉ lấy chương trình từng ngày (kể cả họp Zoom thứ Sáu) và phần Lưu ý, bỏ địa chỉ, "Những ngày cần ghi nhớ", chữ ký. Tự <b>hẹn giờ gửi 10:00 sáng thứ Sáu</b> của tuần đó. Nhận trễ hơn giờ đó thì gửi ngay.</li>
+              <li><strong>Email có chữ "cầu nguyện"</strong>: gửi ngay.</li>
+              <li><strong>Email khác</strong>: làm theo lựa chọn bên dưới.</li>
+            </ul>
             <fieldset class="email-sms-mode">
-              <legend>Khi nhận email hợp lệ</legend>
+              <legend>Email khác (không phải sinh hoạt hàng tuần, không có chữ "cầu nguyện")</legend>
               <label><input type="radio" name="email-sms-mode" value="draft"> <span><strong>Tạo bản nháp, admin duyệt rồi mới gửi</strong><small>Khuyên dùng. Bản nháp hiện trong "Chiến dịch đã tạo", bấm vào để xem và bấm "Gửi ngay".</small></span></label>
               <label><input type="radio" name="email-sms-mode" value="auto"> <span><strong>Gửi ngay cho hội viên</strong><small>Không qua bước duyệt. Tin đã gửi thì không thu hồi được.</small></span></label>
             </fieldset>
@@ -263,6 +268,6 @@
     </main>
   </div>
   <script type="module" src="assets/messaging.js?v=20261204a"></script>
-  <script type="module" src="assets/email-sms.js?v=20261204a"></script>
+  <script type="module" src="assets/email-sms.js?v=20261205a"></script>
 </body>
 </html>
