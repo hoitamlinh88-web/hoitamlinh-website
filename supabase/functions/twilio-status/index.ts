@@ -6,6 +6,15 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default;
 const TWILIO_KEY_SECRET = Deno.env.get('TWILIO_API_KEY_SECRET') ?? '';
+const TWILIO_SID = Deno.env.get('TWILIO_ACCOUNT_SID') ?? '';
+const TWILIO_KEY_SID = Deno.env.get('TWILIO_API_KEY_SID') ?? '';
+const TWILIO_SERVICE = Deno.env.get('TWILIO_MESSAGING_SERVICE_SID') ?? '';
+const OPT_OUT_FOOTER = 'Hội Tâm Linh: Nhắn STOP để ngừng nhận tin. Reply STOP to opt out.'; // same as send-campaign
+
+// A failed campaign message is sent again once, this long after the failure.
+const RETRY_MINUTES = 60;
+// Errors a retry cannot fix: opted out (STOP), invalid number, landline, not a mobile number.
+const NO_RETRY = new Set(['21610', '21211', '21612', '21614', '30006', '30034']);
 
 async function expectedToken() {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`twilio-status:${TWILIO_KEY_SECRET}`));
@@ -19,6 +28,51 @@ const MAPPED: Record<string, string> = {
   undelivered: 'failed',
   canceled: 'canceled'
 };
+
+function withOptOut(text: string): string {
+  const body = String(text || '').trimEnd();
+  return /\bSTOP\b/i.test(body) ? body : `${body}\n\n${OPT_OUT_FOOTER}`;
+}
+
+const showTime = (date: Date) => date.toLocaleString('vi-VN', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'numeric' });
+
+// Schedule the same campaign message again with Twilio, RETRY_MINUTES from now.
+// The row is claimed first (retry_count 0 -> 1) so a repeated callback cannot send twice.
+// deno-lint-ignore no-explicit-any
+async function scheduleRetry(admin: any, row: any, reason: string): Promise<boolean> {
+  if (!TWILIO_SID || !TWILIO_KEY_SID || !TWILIO_SERVICE) return false;
+  const { data: claimed } = await admin.from('message_recipients').update({ retry_count: 1 })
+    .eq('id', row.id).eq('retry_count', 0).select('id');
+  if (!claimed?.length) return true; // another callback already handled it
+  const { data: campaign } = await admin.from('message_campaigns').select('message,media_url').eq('id', row.campaign_id).single();
+  const { data: member } = row.member_id ? await admin.from('members').select('sms_opt_in,is_active').eq('id', row.member_id).single() : { data: null };
+  if (!campaign || (member && (!member.sms_opt_in || !member.is_active))) return false;
+
+  const when = new Date(Date.now() + RETRY_MINUTES * 60000);
+  const form = new URLSearchParams({
+    MessagingServiceSid: TWILIO_SERVICE,
+    To: row.destination,
+    Body: withOptOut(campaign.message),
+    SendAsMms: 'true',
+    ScheduleType: 'fixed',
+    SendAt: when.toISOString(),
+    StatusCallback: `${SUPABASE_URL}/functions/v1/twilio-status?token=${await expectedToken()}`
+  });
+  if (campaign.media_url) form.append('MediaUrl', campaign.media_url);
+  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
+    method: 'POST',
+    headers: { Authorization: `Basic ${btoa(`${TWILIO_KEY_SID}:${TWILIO_KEY_SECRET}`)}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.sid) return false;
+  await admin.from('message_recipients').update({
+    status: 'scheduled',
+    provider_message_id: data.sid,
+    error_message: `${reason} — hẹn gửi lại lúc ${showTime(when)}`
+  }).eq('id', row.id);
+  return true;
+}
 
 Deno.serve(async req => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
@@ -38,13 +92,20 @@ Deno.serve(async req => {
   await admin.from('sms_messages').update({ status: twilioStatus }).eq('provider_message_id', sid);
 
   // Campaign recipients. "sent" only moves a row forward from scheduled/sent.
-  const { data: row } = await admin.from('message_recipients').select('id,campaign_id,member_id,status').eq('provider_message_id', sid).maybeSingle();
+  const { data: row } = await admin.from('message_recipients').select('id,campaign_id,member_id,status,destination,retry_count').eq('provider_message_id', sid).maybeSingle();
   if (!row) return new Response('ok');
   if (mapped === 'sent' && row.status !== 'scheduled') return new Response('ok');
 
   const update: Record<string, unknown> = { status: mapped };
-  if (mapped === 'sent' || mapped === 'delivered') update.sent_at = new Date().toISOString();
-  if (mapped === 'failed') update.error_message = `Twilio ${twilioStatus}${errorCode ? ` (lỗi ${errorCode})` : ''}`;
+  if (mapped === 'sent' || mapped === 'delivered') { update.sent_at = new Date().toISOString(); update.error_message = row.retry_count ? 'Đã gửi lại thành công' : null; }
+  if (mapped === 'failed') {
+    update.error_message = `Twilio ${twilioStatus}${errorCode ? ` (lỗi ${errorCode})` : ''}`;
+    if (!row.retry_count && !NO_RETRY.has(errorCode ?? '')) {
+      const retried = await scheduleRetry(admin, row, String(update.error_message));
+      if (retried) return new Response('ok');
+    }
+    if (row.retry_count) update.error_message = `${update.error_message} — gửi lại vẫn lỗi`;
+  }
   await admin.from('message_recipients').update(update).eq('id', row.id);
 
   if (errorCode === '21610' && row.member_id) {
