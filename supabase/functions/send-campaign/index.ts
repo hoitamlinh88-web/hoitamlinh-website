@@ -5,6 +5,7 @@
 //   { action: "reply", phone, body }             -> send one text from the inbox
 //   { action: "inbox_webhook" }                  -> URL to paste into the Twilio Messaging Service
 // The email-inbox function may also send a campaign it created (header x-internal-key).
+// Every message goes out as MMS. Failed campaign messages are retried once, 1 hour later (twilio-status).
 // Secrets: TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET, TWILIO_MESSAGING_SERVICE_SID
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -69,7 +70,9 @@ async function sendOne(to: string, body: string, mediaUrl: string | null, sendAt
     MessagingServiceSid: TWILIO_SERVICE,
     To: to,
     Body: body,
-    StatusCallback: `${SUPABASE_URL}/functions/v1/twilio-status?token=${await webhookToken('twilio-status')}`
+    StatusCallback: `${SUPABASE_URL}/functions/v1/twilio-status?token=${await webhookToken('twilio-status')}`,
+    // Always MMS: long Vietnamese texts split into 10+ SMS parts that some carriers reject (error 30019).
+    SendAsMms: 'true'
   });
   if (mediaUrl) form.append('MediaUrl', mediaUrl);
   if (sendAt) { form.append('ScheduleType', 'fixed'); form.append('SendAt', sendAt); }
