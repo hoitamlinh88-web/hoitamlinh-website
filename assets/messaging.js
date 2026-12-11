@@ -283,7 +283,7 @@ messageInput.addEventListener('input', () => {
 });
 
 function updateChannelSummary() {
-  document.querySelector('#summary-channel').textContent = campaignImageInput.files.length ? 'MMS' : 'SMS';
+  document.querySelector('#summary-channel').textContent = campaignImageInput.files.length ? 'MMS (có hình)' : 'MMS';
 }
 
 function clearCampaignImage() {
@@ -444,7 +444,7 @@ document.querySelector('#queue-campaign').addEventListener('click', async () => 
   if (!recipients.length) return showNotice('Chưa có người nhận. Chọn group hoặc hội viên.', 'error');
   let sendAt;
   try { sendAt = scheduledSendAt(); } catch (error) { return showNotice(error.message, 'error'); }
-  const channel = campaignImageInput.files.length ? 'MMS (có hình)' : 'tin nhắn';
+  const channel = campaignImageInput.files.length ? 'MMS (có hình)' : 'tin nhắn MMS';
   const question = sendAt
     ? `Hẹn gửi ${channel} này tới ${recipients.length} hội viên lúc ${formatWhen(sendAt)}?`
     : `Gửi ${channel} này tới ${recipients.length} hội viên ngay bây giờ?\nTin đã gửi thì không thu hồi được.`;
