@@ -55,6 +55,18 @@ Deno.serve(async req => {
   if (member && STOP_WORDS.has(keyword)) await admin.from('members').update({ sms_opt_in: false }).eq('id', member.id);
   if (member && START_WORDS.has(keyword)) await admin.from('members').update({ sms_opt_in: true }).eq('id', member.id);
 
+  // Weekly menu: replies from the kitchen head or a helper go to menu-bot (it ignores other numbers).
+  const menuKey = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`menu-bot:${SERVICE_KEY}`)))]
+    .map(byte => byte.toString(16).padStart(2, '0')).join('');
+  const menuCall = fetch(`${SUPABASE_URL}/functions/v1/menu-bot`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-internal-key': menuKey },
+    body: JSON.stringify({ action: 'incoming', phone, body })
+  }).then(response => response.text()).catch(() => '');
+  // deno-lint-ignore no-explicit-any
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (runtime?.waitUntil) runtime.waitUntil(menuCall); else await menuCall;
+
   // Twilio's own opt-out handling sends the STOP/START/HELP auto-replies.
   return EMPTY_TWIML.clone();
 });
