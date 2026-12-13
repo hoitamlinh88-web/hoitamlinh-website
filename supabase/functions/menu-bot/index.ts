@@ -1,0 +1,263 @@
+// Weekly menu by text message.
+//   { action: "remind", force? }       (cron, header x-cron-token) Friday morning: text the head for today's menu.
+//   { action: "incoming", phone, body } (twilio-inbox, header x-internal-key) a reply from the head or a helper.
+// The head replies with the dishes, or asks the bot to text a helper ("hỏi cô Tuyết"). Whoever sends the
+// dishes, the bot makes a menu image with OpenAI and texts it (MMS) to the poster, who posts it in the
+// Facebook group. Settings (phones, helpers, hour) live in public.menu_settings; each Friday is a row in
+// public.menu_rounds. Deploy with JWT verification OFF.
+import { createClient } from 'jsr:@supabase/supabase-js@2';
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default;
+const OPENAI_KEY = Deno.env.get('OPENAI_API_KEY') ?? '';
+const TWILIO_SID = Deno.env.get('TWILIO_ACCOUNT_SID') ?? '';
+const TWILIO_KEY_SID = Deno.env.get('TWILIO_API_KEY_SID') ?? '';
+const TWILIO_KEY_SECRET = Deno.env.get('TWILIO_API_KEY_SECRET') ?? '';
+const TWILIO_SERVICE = Deno.env.get('TWILIO_MESSAGING_SERVICE_SID') ?? '';
+const ZONE = 'America/Los_Angeles';
+const LOGO_URL = 'https://hoitamlinh.org/assets/logo-hoi-tam-linh.png';
+const TEXT_MODELS = [Deno.env.get('OPENAI_TEXT_MODEL'), 'gpt-5-mini', 'gpt-4.1-mini', 'gpt-4o-mini']
+  .filter((model, index, list): model is string => Boolean(model) && list.indexOf(model) === index);
+const IMAGE_MODELS = [Deno.env.get('OPENAI_IMAGE_MODEL'), 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'gpt-image-2.5', 'gpt-image-2', 'gpt-image-1.5', 'gpt-image-1']
+  .filter((model, index, list): model is string => Boolean(model) && list.indexOf(model) === index);
+const STOP_WORDS = new Set(['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'REVOKE', 'OPTOUT', 'START', 'UNSTOP', 'YES', 'HELP', 'INFO']);
+
+const admin = createClient(SUPABASE_URL, SERVICE_KEY);
+const ok = (body: unknown = { ok: true }) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+
+type Helper = { name: string; keys: string[]; phone: string };
+type Settings = { enabled: boolean; remind_hour: number; head_name: string; head_phone: string; poster_phone: string; helpers: Helper[] };
+// deno-lint-ignore no-explicit-any
+type Round = any;
+
+async function sha(text: string) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+// Lowercase, no accents: "Hỏi cô Tuyết" -> "hoi co tuyet".
+const plain = (text: string) => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
+
+function toE164(raw: string): string | null {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  return null;
+}
+
+function laNow() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' })
+    .formatToParts(new Date()).map(part => [part.type, part.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), weekday: parts.weekday as string };
+}
+const showDate = (isoDate: string) => { const [y, m, d] = isoDate.split('-'); return `${Number(d)}/${Number(m)}/${y}`; };
+const dayName = (isoDate: string) => ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][new Date(`${isoDate}T12:00:00Z`).getUTCDay()];
+
+async function sms(to: string, body: string, mediaUrl: string | null = null) {
+  const form = new URLSearchParams({ MessagingServiceSid: TWILIO_SERVICE, To: to, Body: body, SendAsMms: 'true' });
+  if (mediaUrl) form.append('MediaUrl', mediaUrl);
+  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
+    method: 'POST',
+    headers: { Authorization: `Basic ${btoa(`${TWILIO_KEY_SID}:${TWILIO_KEY_SECRET}`)}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form
+  });
+  const data = await response.json().catch(() => ({}));
+  // Show the bot's texts in the admin inbox next to the replies.
+  await admin.from('sms_messages').insert({ direction: 'out', phone: to, body, media_urls: mediaUrl ? [mediaUrl] : [], provider_message_id: data.sid ?? null, status: response.ok ? (data.status ?? 'queued') : 'failed', is_read: true });
+  if (!response.ok) throw new Error(`Twilio ${data.code ?? response.status}: ${data.message ?? 'lỗi gửi tin'}`);
+}
+
+async function settings(): Promise<Settings | null> {
+  const { data } = await admin.from('menu_settings').select('*').eq('id', 1).maybeSingle();
+  if (!data) return null;
+  data.head_phone = toE164(data.head_phone) ?? data.head_phone;
+  data.poster_phone = toE164(data.poster_phone) ?? data.poster_phone;
+  data.helpers = (data.helpers || []).map((helper: Helper) => ({ ...helper, phone: toE164(helper.phone) ?? helper.phone, keys: (helper.keys || []).map(plain) }));
+  return data as Settings;
+}
+
+const update = (id: string, fields: Record<string, unknown>) => admin.from('menu_rounds').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id);
+
+// --- Friday reminder
+async function remind(force: boolean) {
+  const config = await settings();
+  if (!config?.enabled && !force) return { skipped: 'tắt' };
+  if (!config) return { skipped: 'chưa có menu_settings' };
+  const now = laNow();
+  if (!force && (now.weekday !== 'Fri' || now.hour !== config.remind_hour)) return { skipped: `không phải ${config.remind_hour}h sáng thứ Sáu (${now.weekday} ${now.hour}h)` };
+  const { data: existing } = await admin.from('menu_rounds').select('id,status').eq('menu_date', now.date).maybeSingle();
+  if (existing) return { skipped: 'đã nhắc hôm nay', status: existing.status };
+  const { data: round, error } = await admin.from('menu_rounds').insert({ menu_date: now.date, status: 'waiting_head', asked_name: config.head_name, asked_phone: config.head_phone }).select('id').single();
+  if (error) return { skipped: error.message }; // another run created it first
+  const names = config.helpers.map(helper => `"hỏi ${helper.name}"`).join(', ');
+  try {
+    await sms(config.head_phone, `Hội Tâm Linh: Kính chào ${config.head_name}, xin nhắn giúp menu hôm nay (${dayName(now.date)} ${showDate(now.date)}). Trả lời tin này với các món ăn.${names ? ` Nếu muốn nhờ người khác, nhắn ${names}.` : ''}`);
+  } catch (sendError) {
+    await update(round.id, { status: 'failed', error: String(sendError) });
+    return { error: String(sendError) };
+  }
+  return { reminded: config.head_phone, date: now.date };
+}
+
+// --- Replies
+// The head asks for a helper when a short text names one ("hỏi cô Tuyết", "nhắn Karen", "Ngọc Lan").
+function helperAsked(body: string, helpers: Helper[]): Helper | null {
+  const text = plain(body);
+  if (text.length > 60) return null;
+  const words = text.replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean).length;
+  for (const helper of helpers) {
+    if (!helper.keys.some(key => key && new RegExp(`(^|[^a-z])${key}([^a-z]|$)`).test(text))) continue;
+    if (/\b(hoi|nhan|nho|keu|goi|cho|ask|text)\b/.test(text) || words <= 4) return helper;
+  }
+  return null;
+}
+
+async function incoming(phoneRaw: string, body: string) {
+  const phone = toE164(phoneRaw);
+  const text = String(body || '').trim();
+  if (!phone || !text || STOP_WORDS.has(text.toUpperCase())) return { skipped: 'không phải tin menu' };
+  const config = await settings();
+  if (!config) return { skipped: 'chưa có menu_settings' };
+  const isHead = phone === config.head_phone;
+  const helper = config.helpers.find(item => item.phone === phone);
+  if (!isHead && !helper) return { skipped: 'không phải số trong danh sách menu' };
+
+  // The open round: today's or yesterday's Friday that is still waiting for a menu.
+  const since = new Date(Date.now() - 36 * 3600_000).toISOString();
+  const { data: round } = await admin.from('menu_rounds').select('*').in('status', ['waiting_head', 'waiting_helper'])
+    .gte('created_at', since).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (!round) return { skipped: 'không có đợt menu nào đang chờ' };
+
+  if (isHead) {
+    const asked = helperAsked(text, config.helpers);
+    if (asked) {
+      await sms(asked.phone, `Hội Tâm Linh: Kính chào ${asked.name}, ${config.head_name} nhờ nhắn giúp menu hôm nay (${dayName(round.menu_date)} ${showDate(round.menu_date)}). Xin trả lời tin này với các món ăn. Cảm ơn!`);
+      await update(round.id, { status: 'waiting_helper', asked_name: asked.name, asked_phone: asked.phone });
+      await sms(phone, `Hội Tâm Linh: Đã nhắn hỏi ${asked.name} menu hôm nay.`);
+      return { asked: asked.name };
+    }
+  } else if (round.status !== 'waiting_helper' || round.asked_phone !== phone) {
+    return { skipped: 'người này chưa được nhờ' };
+  }
+
+  // Claim the round so a second text cannot start a second image.
+  const { data: claimed } = await admin.from('menu_rounds').update({ status: 'making', menu_from: isHead ? config.head_name : helper!.name, menu_text: text, updated_at: new Date().toISOString() })
+    .eq('id', round.id).in('status', ['waiting_head', 'waiting_helper']).select('id');
+  if (!claimed?.length) return { skipped: 'menu đang được làm' };
+  await sms(phone, 'Hội Tâm Linh: Cảm ơn, đã nhận menu. Hình menu đang được làm.').catch(() => {});
+  // The image takes up to a minute: answer now, keep working in the background.
+  const work = makeMenu({ ...round, menu_text: text, menu_from: isHead ? config.head_name : helper!.name }, config);
+  // deno-lint-ignore no-explicit-any
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (runtime?.waitUntil) { runtime.waitUntil(work); return { making: true }; }
+  return await work;
+}
+
+// --- Menu image
+async function dishList(text: string): Promise<string[]> {
+  const fallback = text.split(/\n|;|,|•|\s-\s/).map(line => line.replace(/^[\s\-*•\d.)]+/, '').trim()).filter(Boolean);
+  if (!OPENAI_KEY) return fallback;
+  const rules = `Bạn nhận tin nhắn liệt kê các món ăn cho bữa ăn của Hội Tâm Linh. Trả về danh sách món, mỗi dòng một món.
+Quy tắc: giữ đúng tên món như người gửi viết (chỉ sửa chữ hoa đầu dòng và dấu tiếng Việt nếu thiếu rõ ràng); bỏ lời chào, lời cảm ơn, câu không phải tên món; không thêm món; không thêm giá; không đánh số, không gạch đầu dòng.`;
+  for (const model of TEXT_MODELS) {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: rules }, { role: 'user', content: text.slice(0, 2000) }] })
+    }).catch(() => null);
+    if (!response) continue;
+    const data = await response.json().catch(() => ({}));
+    const reply = String(data?.choices?.[0]?.message?.content || '').trim();
+    if (response.ok && reply) {
+      const dishes = reply.split('\n').map(line => line.replace(/^[\s\-*•\d.)]+/, '').trim()).filter(Boolean);
+      if (dishes.length && dishes.length <= 30) return dishes;
+    }
+  }
+  return fallback;
+}
+
+function menuPrompt(dishes: string[], isoDate: string) {
+  return `Thiết kế một tấm hình THỰC ĐƠN (menu) dọc, đẹp và trang nhã, để đăng Facebook cho Hội Tâm Linh.
+Bố cục (giữ đúng mẫu này mỗi tuần):
+- Trên cùng, chính giữa: logo của Hội như hình đính kèm (giữ nguyên logo, không vẽ lại).
+- Tiêu đề lớn: "THỰC ĐƠN"
+- Dòng phụ: "Hội Tâm Linh · ${dayName(isoDate)}, ${showDate(isoDate)}"
+- Danh sách món, mỗi món một dòng, chữ to dễ đọc, căn giữa, có hoa văn nhỏ ngăn cách:
+${dishes.map(dish => `  ${dish}`).join('\n')}
+- Dưới cùng, chữ nhỏ: "Kính mời quý anh chị dùng bữa"
+Phong cách: nền giấy kem ấm, viền hoa văn tinh tế, vài hình minh họa món ăn Việt Nam vẽ màu nước nhẹ ở góc, màu vàng đất và xanh lá dịu.
+Chữ tiếng Việt phải đúng chính tả và đủ dấu, chép y nguyên các tên món ở trên; không thêm món, không thêm giá, không thêm chữ nào khác.`;
+}
+
+async function makeImage(prompt: string): Promise<Uint8Array> {
+  const logo = await fetch(LOGO_URL).then(response => response.ok ? response.arrayBuffer() : null).catch(() => null);
+  let lastError = 'OpenAI không trả về hình';
+  for (const model of IMAGE_MODELS) {
+    // With the logo: the edits endpoint uses it as a reference image. Without: plain generation.
+    const attempts: Array<() => Promise<Response>> = [];
+    if (logo) attempts.push(() => {
+      const form = new FormData();
+      form.append('model', model);
+      form.append('prompt', prompt);
+      form.append('size', '1024x1536');
+      form.append('quality', 'medium');
+      form.append('image', new Blob([logo], { type: 'image/png' }), 'logo.png');
+      return fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}` }, body: form });
+    });
+    attempts.push(() => fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, prompt: prompt.replace(/- Trên cùng.*\n/, '- Trên cùng, chính giữa: hình hoa sen nhỏ.\n'), size: '1024x1536', quality: 'medium', n: 1 })
+    }));
+    for (const attempt of attempts) {
+      const response = await attempt().catch(error => new Response(JSON.stringify({ error: { message: String(error) } }), { status: 599 }));
+      const data = await response.json().catch(() => ({}));
+      const item = data?.data?.[0];
+      if (response.ok && item?.b64_json) return Uint8Array.from(atob(item.b64_json), character => character.charCodeAt(0));
+      if (response.ok && item?.url) return new Uint8Array(await (await fetch(item.url)).arrayBuffer());
+      lastError = data?.error?.message || `OpenAI ${response.status}`;
+      if (/does not exist|model_not_found|do not have access|must be verified/i.test(lastError)) break; // next model
+    }
+  }
+  throw new Error(lastError);
+}
+
+async function makeMenu(round: Round, config: Settings) {
+  const dishes = await dishList(round.menu_text);
+  const listText = dishes.map(dish => `- ${dish}`).join('\n');
+  const heading = `Menu ${dayName(round.menu_date)} ${showDate(round.menu_date)} (${round.menu_from} gửi):\n${listText}`;
+  try {
+    if (!OPENAI_KEY) throw new Error('chưa cài OPENAI_API_KEY');
+    const image = await makeImage(menuPrompt(dishes, round.menu_date));
+    const path = `menu/${round.menu_date}-${Date.now()}.png`;
+    const type = image[0] === 0xff ? 'image/jpeg' : image[0] === 0x52 ? 'image/webp' : 'image/png';
+    const { error: uploadError } = await admin.storage.from('message-media').upload(path, image, { contentType: type, upsert: true });
+    if (uploadError) throw new Error(uploadError.message);
+    const url = admin.storage.from('message-media').getPublicUrl(path).data.publicUrl;
+    await sms(config.poster_phone, `Hội Tâm Linh: ${heading}\n\nHình menu đính kèm, mời đăng lên Group.`, url);
+    await update(round.id, { status: 'sent', image_url: url, error: null });
+    return { sent: config.poster_phone, image: url };
+  } catch (error) {
+    // No image: still send the dishes so the menu can be posted by hand.
+    await sms(config.poster_phone, `Hội Tâm Linh: ${heading}\n\n(Không tạo được hình menu: ${String(error).slice(0, 120)})`).catch(() => {});
+    await update(round.id, { status: 'failed', error: String(error).slice(0, 500) });
+    return { error: String(error) };
+  }
+}
+
+Deno.serve(async req => {
+  if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+  const payload = await req.json().catch(() => ({}));
+  const internal = req.headers.get('x-internal-key') === await sha(`menu-bot:${SERVICE_KEY}`);
+  let cron = false;
+  const cronToken = req.headers.get('x-cron-token');
+  if (cronToken) {
+    const { data } = await admin.rpc('menu_bot_token_ok', { candidate: cronToken });
+    cron = data === true;
+  }
+  if (!internal && !cron) return new Response('Forbidden', { status: 403 });
+
+  if (payload.action === 'remind') return ok(await remind(Boolean(payload.force)));
+  if (payload.action === 'incoming' && internal) return ok(await incoming(payload.phone, payload.body));
+  return new Response('Bad request', { status: 400 });
+});
