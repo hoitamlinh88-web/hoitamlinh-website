@@ -1,6 +1,7 @@
 // Weekly menu by text message.
 //   { action: "remind", force? }       (cron, header x-cron-token) Friday morning: text the head for today's menu.
 //   { action: "incoming", phone, body } (twilio-inbox, header x-internal-key) a reply from the head or a helper.
+// If the head texts the menu earlier in the week (Mon–Fri, with the word "menu"), no reminder is sent that Friday.
 // The head replies with the dishes, or asks the bot to text a helper ("hỏi cô Tuyết"). Whoever sends the
 // dishes, the bot makes a menu image with OpenAI and texts it (MMS) to the poster, who posts it in the
 // Facebook group. Settings (phones, helpers, hour) live in public.menu_settings; each Friday is a row in
@@ -91,7 +92,7 @@ async function remind(force: boolean) {
   if (error) return { skipped: error.message }; // another run created it first
   const names = config.helpers.map(helper => `"hỏi ${helper.name}"`).join(', ');
   try {
-    await sms(config.head_phone, `Hội Tâm Linh: Kính chào ${config.head_name}, xin nhắn giúp menu hôm nay (${dayName(now.date)} ${showDate(now.date)}). Trả lời tin này với các món ăn.${names ? ` Nếu muốn nhờ người khác, nhắn ${names}.` : ''}`);
+    await sms(config.head_phone, `Hội Tâm Linh: Kính chào ${config.head_name}, xin nhắn giúp menu hôm nay (${dayName(now.date)} ${showDate(now.date)}). Trả lời tin này với các món ăn.${names ? ` Nếu muốn nhờ người khác, nhắn ${names}.` : ''} (Tuần sau có thể nhắn sớm, bắt đầu bằng chữ "Menu", sẽ không nhắc nữa.)`);
   } catch (sendError) {
     await update(round.id, { status: 'failed', error: String(sendError) });
     return { error: String(sendError) };
@@ -126,7 +127,12 @@ async function incoming(phoneRaw: string, body: string) {
   const since = new Date(Date.now() - 36 * 3600_000).toISOString();
   const { data: round } = await admin.from('menu_rounds').select('*').in('status', ['waiting_head', 'waiting_helper'])
     .gte('created_at', since).order('created_at', { ascending: false }).limit(1).maybeSingle();
-  if (!round) return { skipped: 'không có đợt menu nào đang chờ' };
+  if (!round) {
+    // The head sent this week's menu before the Friday reminder: start Friday's round now, so the
+    // reminder sees it and stays quiet.
+    if (isHead && !helperAsked(text, config.helpers)) return await earlyMenu(phone, text, config);
+    return { skipped: 'không có đợt menu nào đang chờ' };
+  }
 
   if (isHead) {
     const asked = helperAsked(text, config.helpers);
@@ -150,6 +156,36 @@ async function incoming(phoneRaw: string, body: string) {
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime;
   if (runtime?.waitUntil) { runtime.waitUntil(work); return { making: true }; }
+  return await work;
+}
+
+// Before the reminder: a text from the head counts as the coming Friday's menu when it says "menu" /
+// "thực đơn", or, on Friday itself, when it looks like a list (several lines or commas). Other texts
+// (a "cảm ơn" to a campaign) are left alone.
+function upcomingFriday(isoDate: string) {
+  const day = new Date(`${isoDate}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + ((5 - day.getUTCDay() + 7) % 7));
+  return day.toISOString().slice(0, 10);
+}
+function looksLikeMenu(text: string, isFriday: boolean) {
+  const words = plain(text);
+  if (/(^|[^a-z])(menu|thuc don)([^a-z]|$)/.test(words)) return true;
+  return isFriday && (/\n/.test(text.trim()) || (text.match(/,/g) || []).length >= 2);
+}
+async function earlyMenu(phone: string, text: string, config: Settings) {
+  const now = laNow();
+  if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(now.weekday)) return { skipped: 'cuối tuần, chưa nhận menu sớm' };
+  if (!looksLikeMenu(text, now.weekday === 'Fri')) return { skipped: 'không giống tin menu' };
+  const friday = upcomingFriday(now.date);
+  const { data: existing } = await admin.from('menu_rounds').select('id,status').eq('menu_date', friday).maybeSingle();
+  if (existing) return { skipped: 'menu thứ Sáu này đã có', status: existing.status };
+  const { data: round, error } = await admin.from('menu_rounds').insert({ menu_date: friday, status: 'making', asked_name: config.head_name, asked_phone: phone, menu_from: config.head_name, menu_text: text }).select('*').single();
+  if (error) return { skipped: error.message };
+  await sms(phone, `Hội Tâm Linh: Cảm ơn, đã nhận menu ${dayName(friday)} ${showDate(friday)}. Hình menu đang được làm; sáng thứ Sáu sẽ không nhắn nhắc nữa.`).catch(() => {});
+  const work = makeMenu(round, config);
+  // deno-lint-ignore no-explicit-any
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (runtime?.waitUntil) { runtime.waitUntil(work); return { making: true, early: friday }; }
   return await work;
 }
 
