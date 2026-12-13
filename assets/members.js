@@ -233,14 +233,22 @@ function normalizeDate(value) {
   return Number.isNaN(Date.parse(`${candidate}T00:00:00`)) ? null : candidate;
 }
 
+// Last 10 digits, so "+1 714…", "1714…" and "(714) …" count as the same number.
 function phoneKey(value) {
-  return String(value || '').replace(/\D/g, '');
+  const digits = String(value || '').replace(/\D/g, '');
+  return digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
 }
 
 function memberFromRow(row) {
-  const firstName = String(valueFor(row, ['firstname', 'first', 'ten']) ?? '').trim();
-  const lastName = String(valueFor(row, ['lastname', 'last', 'ho']) ?? '').trim();
-  const phone = String(valueFor(row, ['phone', 'phonenumber', 'mobile', 'cell', 'sdt', 'sodienthoai']) ?? '').trim();
+  let firstName = String(valueFor(row, ['firstname', 'first', 'ten']) ?? '').trim();
+  let lastName = String(valueFor(row, ['lastname', 'last', 'ho']) ?? '').trim();
+  const wholeName = String(valueFor(row, ['name', 'fullname', 'hoten', 'hova ten', 'hovaten']) ?? '').trim();
+  if (!firstName && !lastName && wholeName) [firstName, lastName] = [wholeName.split(' ')[0], wholeName.split(' ').slice(1).join(' ')];
+  // Exports from texting services (SimpleTexting, EZ Texting…) call the phone column "Number".
+  const phone = String(valueFor(row, ['phone', 'phonenumber', 'phoneno', 'number', 'mobile', 'mobilenumber', 'cell', 'cellphone', 'cellnumber', 'sdt', 'sodienthoai']) ?? '').trim();
+  const note = String(valueFor(row, ['note', 'notes', 'ghichu']) ?? '').trim();
+  // A date in "Unsubscribed" (or "Opted out") means the person texted STOP: never opt them back in.
+  const unsubscribed = String(valueFor(row, ['unsubscribed', 'unsubscribe', 'optout', 'optedout', 'huysms']) ?? '').trim() !== '';
   const dateValue = valueFor(row, ['dob', 'dateofbirth', 'birthday', 'ngaysinh']);
   const address = String(valueFor(row, ['address', 'diachi']) ?? '').trim();
   const email = String(valueFor(row, ['email', 'emailaddress', 'mail']) ?? '').trim();
@@ -249,12 +257,14 @@ function memberFromRow(row) {
     first_name: firstName,
     last_name: lastName,
     full_name: `${firstName} ${lastName}`.trim(),
-    phone,
+    phone: phoneKey(phone).length === 10 ? phoneKey(phone).replace(/(\d{3})(\d{3})(\d{4})/, '($1) $2-$3') : phone,
+    notes: note || null,
+    unsubscribed,
     date_of_birth: normalizeDate(dateValue),
     address: address || null,
     email: email || null,
     tags: [...new Set(groups)],
-    valid: Boolean(firstName && lastName && phoneKey(phone).length >= 7)
+    valid: Boolean((firstName || lastName) && phoneKey(phone).length === 10)
   };
 }
 
@@ -267,8 +277,9 @@ function renderImportPreview() {
     return;
   }
   const validCount = importedRows.filter(row => row.valid).length;
-  const rows = importedRows.slice(0, 10).map(row => `<tr class="${row.valid ? '' : 'invalid-row'}"><td>${escapeHtml(row.first_name || 'Thiếu')}</td><td>${escapeHtml(row.last_name || 'Thiếu')}</td><td>${escapeHtml(row.phone || 'Thiếu')}</td><td>${escapeHtml(row.date_of_birth || '')}</td><td>${escapeHtml(row.address || '')}</td></tr>`).join('');
-  preview.innerHTML = `<p><strong>${validCount}/${importedRows.length}</strong> dòng hợp lệ${importedRows.length > 10 ? ' · đang xem 10 dòng đầu' : ''}</p><div class="table-wrap"><table class="admin-table import-table"><thead><tr><th>First name</th><th>Last name</th><th>SĐT</th><th>DOB</th><th>Address</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const rows = importedRows.slice(0, 10).map(row => `<tr class="${row.valid ? '' : 'invalid-row'}"><td>${escapeHtml(row.first_name || 'Thiếu')}</td><td>${escapeHtml(row.last_name || 'Thiếu')}</td><td>${escapeHtml(row.phone || 'Thiếu')}</td><td>${escapeHtml(row.date_of_birth || '')}</td><td>${escapeHtml(row.address || '')}</td><td>${row.unsubscribed ? 'Đã hủy SMS' : ''}</td></tr>`).join('');
+  const stopped = importedRows.filter(row => row.valid && row.unsubscribed).length;
+  preview.innerHTML = `<p><strong>${validCount}/${importedRows.length}</strong> dòng hợp lệ${stopped ? ` · ${stopped} người đã hủy SMS sẽ lưu là Inactive` : ''}${importedRows.length > 10 ? ' · đang xem 10 dòng đầu' : ''}</p><div class="table-wrap"><table class="admin-table import-table"><thead><tr><th>First name</th><th>Last name</th><th>SĐT</th><th>DOB</th><th>Address</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
   preview.hidden = false;
   actions.hidden = validCount === 0;
 }
@@ -310,7 +321,7 @@ async function saveMembers(rows, smsOptIn) {
     const key = phoneKey(row.phone);
     if (!knownPhones.has(key)) {
       knownPhones.add(key);
-      uniqueRows.push({ first_name: row.first_name, last_name: row.last_name, full_name: row.full_name, phone: row.phone, date_of_birth: row.date_of_birth, address: row.address, email: row.email, tags: row.tags || [], sms_opt_in: smsOptIn, is_active: true });
+      uniqueRows.push({ first_name: row.first_name, last_name: row.last_name || null, full_name: row.full_name, phone: row.phone, date_of_birth: row.date_of_birth, address: row.address, email: row.email, notes: row.notes, tags: row.tags || [], sms_opt_in: smsOptIn && !row.unsubscribed, is_active: true });
     }
   });
   if (!uniqueRows.length) throw new Error('Không có hội viên mới để lưu. Số điện thoại có thể đã tồn tại.');
