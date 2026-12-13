@@ -35,14 +35,14 @@
 
       <section class="admin-panel contact-import-panel" aria-labelledby="contact-import-title">
         <div class="panel-heading">
-          <div><h2 id="contact-import-title">Thêm hội viên</h2><p>Tải Excel/CSV hoặc thêm từng người. Họ, tên và số điện thoại là bắt buộc.</p></div>
+          <div><h2 id="contact-import-title">Thêm hội viên</h2><p>Tải Excel/CSV hoặc thêm từng người. Cần có tên và số điện thoại (10 số).</p></div>
         </div>
         <div class="contact-import-grid">
           <div class="contact-import-box">
             <h3>Tải danh sách</h3>
             <label class="file-drop" for="member-file">
               <strong>Chọn file Excel hoặc CSV</strong>
-              <span>Cột mẫu: First Name, Last Name, Phone, Email, DOB, Address, Group</span>
+              <span>Cột mẫu: First Name, Last Name, Phone (hoặc Number), Email, DOB, Address, Group, Note</span>
               <input id="member-file" type="file" accept=".xlsx,.xls,.csv">
             </label>
             <label class="consent-field"><input id="import-sms-consent" type="checkbox"> Danh sách này đã đồng ý nhận SMS</label>
@@ -111,6 +111,6 @@
     </main>
   </div>
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script type="module" src="assets/members.js"></script>
+  <script type="module" src="assets/members.js?v=20261212a"></script>
 </body>
 </html>
