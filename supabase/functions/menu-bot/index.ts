@@ -1,5 +1,6 @@
 // Weekly menu by text message.
 //   { action: "remind", force? }       (cron, header x-cron-token) Friday morning: text the head for today's menu.
+//   { action: "remake", date }          (cron token) make that week's image again and resend it.
 //   { action: "incoming", phone, body } (twilio-inbox, header x-internal-key) a reply from the head or a helper.
 // If the head texts the menu earlier in the week (Mon–Fri, with the word "menu"), no reminder is sent that Friday.
 // The head replies with the dishes, or asks the bot to text a helper ("hỏi cô Tuyết"). Whoever sends the
@@ -313,6 +314,17 @@ Deno.serve(async req => {
   if (!internal && !cron) return new Response('Forbidden', { status: 403 });
 
   if (payload.action === 'remind') return ok(await remind(Boolean(payload.force)));
+  // Make a week's image again from the menu already received and send it to the poster: { action: "remake", date: "YYYY-MM-DD" (the Friday) }.
+  if (payload.action === 'remake') {
+    const config = await settings();
+    const { data: round } = await admin.from('menu_rounds').select('*').eq('menu_date', String(payload.date || '')).maybeSingle();
+    if (!config || !round?.menu_text) return ok({ skipped: 'không có menu cho ngày này' });
+    const work = makeMenu(round, config);
+    // deno-lint-ignore no-explicit-any
+    const runtime = (globalThis as any).EdgeRuntime;
+    if (runtime?.waitUntil) { runtime.waitUntil(work); return ok({ making: true, date: round.menu_date }); }
+    return ok(await work);
+  }
   if (payload.action === 'incoming' && internal) return ok(await incoming(payload.phone, payload.body));
   return new Response('Bad request', { status: 400 });
 });
