@@ -51,6 +51,12 @@ function laNow() {
     .formatToParts(new Date()).map(part => [part.type, part.value]));
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), weekday: parts.weekday as string };
 }
+// The meal is on Saturday: the round is keyed by Friday, the menu shows the next day.
+const saturdayOf = (friday: string) => { const day = new Date(`${friday}T12:00:00Z`); day.setUTCDate(day.getUTCDate() + 1); return day.toISOString().slice(0, 10); };
+const shortDate = (isoDate: string) => { const [, m, d] = isoDate.split('-'); return `${Number(d)}/${Number(m)}`; };
+// Names are stored the way the bot calls people: "chị Phương", "cô Tuyết". "chị Phương" -> pronoun "chị", "Chị Phương".
+const pronoun = (call: string) => (call.trim().split(/\s+/)[0] || 'anh chị').toLowerCase();
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const showDate = (isoDate: string) => { const [y, m, d] = isoDate.split('-'); return `${Number(d)}/${Number(m)}/${y}`; };
 const dayName = (isoDate: string) => ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][new Date(`${isoDate}T12:00:00Z`).getUTCDay()];
 
@@ -92,7 +98,8 @@ async function remind(force: boolean) {
   if (error) return { skipped: error.message }; // another run created it first
   const names = config.helpers.map(helper => `"hỏi ${helper.name}"`).join(', ');
   try {
-    await sms(config.head_phone, `Hội Tâm Linh: Kính chào ${config.head_name}, xin nhắn giúp menu hôm nay (${dayName(now.date)} ${showDate(now.date)}). Trả lời tin này với các món ăn.${names ? ` Nếu muốn nhờ người khác, nhắn ${names}.` : ''} (Tuần sau có thể nhắn sớm, bắt đầu bằng chữ "Menu", sẽ không nhắc nữa.)`);
+    const head = config.head_name, you = pronoun(head);
+    await sms(config.head_phone, `Hội Tâm Linh: ${capital(head)} ơi, thứ Bảy này (${shortDate(saturdayOf(now.date))}) Hội mình đãi món gì vậy ${you}? ${capital(you)} nhắn giúp em menu nha, nhóm nào nấu thì ghi luôn giúp em nha 🥰${names ? ` Nếu ${you} bận, ${you} nhắn ${names} để em hỏi giùm nha.` : ''} (Lần sau ${you} nhắn sớm, bắt đầu bằng chữ "Menu", thì em không nhắc nữa nha.)`);
   } catch (sendError) {
     await update(round.id, { status: 'failed', error: String(sendError) });
     return { error: String(sendError) };
@@ -137,9 +144,10 @@ async function incoming(phoneRaw: string, body: string) {
   if (isHead) {
     const asked = helperAsked(text, config.helpers);
     if (asked) {
-      await sms(asked.phone, `Hội Tâm Linh: Kính chào ${asked.name}, ${config.head_name} nhờ nhắn giúp menu hôm nay (${dayName(round.menu_date)} ${showDate(round.menu_date)}). Xin trả lời tin này với các món ăn. Cảm ơn!`);
+      const them = pronoun(asked.name);
+      await sms(asked.phone, `Hội Tâm Linh: ${capital(asked.name)} ơi, thứ Bảy này (${shortDate(saturdayOf(round.menu_date))}) Hội mình đãi món gì vậy ${them}? ${capital(config.head_name)} nhờ em hỏi ${them} menu tuần này 😊 ${capital(them)} nhắn lại giúp em các món, nhóm nào nấu thì ghi luôn giúp em nha. Em cảm ơn ${them} nhiều!`);
       await update(round.id, { status: 'waiting_helper', asked_name: asked.name, asked_phone: asked.phone });
-      await sms(phone, `Hội Tâm Linh: Đã nhắn hỏi ${asked.name} menu hôm nay.`);
+      await sms(phone, `Hội Tâm Linh: Dạ em nhắn hỏi ${asked.name} rồi nha ${pronoun(config.head_name)} 😊`);
       return { asked: asked.name };
     }
   } else if (round.status !== 'waiting_helper' || round.asked_phone !== phone) {
@@ -150,7 +158,8 @@ async function incoming(phoneRaw: string, body: string) {
   const { data: claimed } = await admin.from('menu_rounds').update({ status: 'making', menu_from: isHead ? config.head_name : helper!.name, menu_text: text, updated_at: new Date().toISOString() })
     .eq('id', round.id).in('status', ['waiting_head', 'waiting_helper']).select('id');
   if (!claimed?.length) return { skipped: 'menu đang được làm' };
-  await sms(phone, 'Hội Tâm Linh: Cảm ơn, đã nhận menu. Hình menu đang được làm.').catch(() => {});
+  const sender = pronoun(isHead ? config.head_name : helper!.name);
+  await sms(phone, `Hội Tâm Linh: Dạ em cảm ơn ${sender} nhiều nha 🥰 Em nhận được menu rồi, hình menu đang được làm ạ.`).catch(() => {});
   // The image takes up to a minute: answer now, keep working in the background.
   const work = makeMenu({ ...round, menu_text: text, menu_from: isHead ? config.head_name : helper!.name }, config);
   // deno-lint-ignore no-explicit-any
@@ -181,7 +190,8 @@ async function earlyMenu(phone: string, text: string, config: Settings) {
   if (existing) return { skipped: 'menu thứ Sáu này đã có', status: existing.status };
   const { data: round, error } = await admin.from('menu_rounds').insert({ menu_date: friday, status: 'making', asked_name: config.head_name, asked_phone: phone, menu_from: config.head_name, menu_text: text }).select('*').single();
   if (error) return { skipped: error.message };
-  await sms(phone, `Hội Tâm Linh: Cảm ơn, đã nhận menu ${dayName(friday)} ${showDate(friday)}. Hình menu đang được làm; sáng thứ Sáu sẽ không nhắn nhắc nữa.`).catch(() => {});
+  const you = pronoun(config.head_name);
+  await sms(phone, `Hội Tâm Linh: Dạ em cảm ơn ${you} nhiều nha 🥰 Em nhận được menu thứ Bảy ${shortDate(saturdayOf(friday))} rồi, hình menu đang được làm. Sáng thứ Sáu em sẽ không nhắn nhắc ${you} nữa ạ.`).catch(() => {});
   const work = makeMenu(round, config);
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime;
@@ -190,29 +200,37 @@ async function earlyMenu(phone: string, text: string, config: Settings) {
 }
 
 // --- Menu image
-async function dishList(text: string): Promise<string[]> {
-  const fallback = text.split(/\n|;|,|•|\s-\s/).map(line => line.replace(/^[\s\-*•\d.)]+/, '').trim()).filter(Boolean);
+// The dishes, plus the cooking group when the reply names one ("Nhóm 3 nấu", "nhóm cô Tuyết").
+type Menu = { dishes: string[]; group: string };
+const GROUP_RE = /\bnh[oó]m\s+[^\n,.;:!()]+/i;
+function cleanGroup(raw: string) {
+  const group = String(raw || '').replace(/\s+(nấu|lo|phụ trách|nau|phu trach)\b.*$/i, '').trim().replace(/^nh[oó]m/i, 'Nhóm');
+  return group.length > 1 && group.length <= 40 ? group : '';
+}
+async function readMenu(text: string): Promise<Menu> {
+  const lines = text.split(/\n|;|,|•|\s-\s/).map(line => line.replace(/^[\s\-*•\d.)]+/, '').trim()).filter(Boolean);
+  const fallback = { dishes: lines.filter(line => !/^nh[oó]m\b/i.test(line)), group: cleanGroup(text.match(GROUP_RE)?.[0] || '') };
   if (!OPENAI_KEY) return fallback;
-  const rules = `Bạn nhận tin nhắn liệt kê các món ăn cho bữa ăn của Hội Tâm Linh. Trả về danh sách món, mỗi dòng một món.
-Quy tắc: giữ đúng tên món như người gửi viết (chỉ sửa chữ hoa đầu dòng và dấu tiếng Việt nếu thiếu rõ ràng); bỏ lời chào, lời cảm ơn, câu không phải tên món; không thêm món; không thêm giá; không đánh số, không gạch đầu dòng.`;
+  const rules = `Bạn nhận tin nhắn trả lời "tuần này Hội đãi món gì" cho bữa ăn của Hội Tâm Linh. Trả về JSON {"dishes": [...], "group": "..."}.
+dishes: danh sách tên món, giữ đúng tên như người gửi viết (chỉ sửa chữ hoa đầu dòng và dấu tiếng Việt nếu thiếu rõ ràng); bỏ lời chào, cảm ơn, câu không phải tên món; không thêm món, không thêm giá.
+group: nếu tin nhắn nói nhóm nào nấu/phụ trách (ví dụ "nhóm 3 nấu", "nhóm cô Tuyết lo") thì ghi tên nhóm có chữ "Nhóm" ở đầu, ví dụ "Nhóm 3", "Nhóm cô Tuyết"; không có thì để "".`;
   for (const model of TEXT_MODELS) {
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: [{ role: 'system', content: rules }, { role: 'user', content: text.slice(0, 2000) }] })
+      body: JSON.stringify({ model, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: rules }, { role: 'user', content: text.slice(0, 2000) }] })
     }).catch(() => null);
     if (!response) continue;
     const data = await response.json().catch(() => ({}));
-    const reply = String(data?.choices?.[0]?.message?.content || '').trim();
-    if (response.ok && reply) {
-      const dishes = reply.split('\n').map(line => line.replace(/^[\s\-*•\d.)]+/, '').trim()).filter(Boolean);
-      if (dishes.length && dishes.length <= 30) return dishes;
-    }
+    let reply: { dishes?: unknown; group?: unknown } = {};
+    try { reply = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}')); } catch { continue; }
+    const dishes = Array.isArray(reply.dishes) ? reply.dishes.map(dish => String(dish).replace(/^[\s\-*•\d.)]+/, '').trim()).filter(Boolean) : [];
+    if (response.ok && dishes.length && dishes.length <= 30) return { dishes, group: cleanGroup(String(reply.group || '')) || fallback.group };
   }
   return fallback;
 }
 
-function menuPrompt(dishes: string[], isoDate: string) {
+function menuPrompt(dishes: string[], isoDate: string, group: string) {
   return `Thiết kế một tấm hình THỰC ĐƠN (menu) dọc, đẹp và trang nhã, để đăng Facebook cho Hội Tâm Linh.
 Bố cục (giữ đúng mẫu này mỗi tuần):
 - Trên cùng, chính giữa: logo của Hội như hình đính kèm (giữ nguyên logo, không vẽ lại).
@@ -220,7 +238,7 @@ Bố cục (giữ đúng mẫu này mỗi tuần):
 - Dòng phụ: "Hội Tâm Linh · ${dayName(isoDate)}, ${showDate(isoDate)}"
 - Danh sách món, mỗi món một dòng, chữ to dễ đọc, căn giữa, có hoa văn nhỏ ngăn cách:
 ${dishes.map(dish => `  ${dish}`).join('\n')}
-- Dưới cùng, chữ nhỏ: "Kính mời quý anh chị dùng bữa"
+${group ? `- Ngay dưới danh sách món, một dòng nổi bật vừa phải: "${group} phụ trách"\n` : ''}- Dưới cùng, chữ nhỏ: "Kính mời quý anh chị dùng bữa"
 Phong cách: nền giấy kem ấm, viền hoa văn tinh tế, vài hình minh họa món ăn Việt Nam vẽ màu nước nhẹ ở góc, màu vàng đất và xanh lá dịu.
 Chữ tiếng Việt phải đúng chính tả và đủ dấu, chép y nguyên các tên món ở trên; không thêm món, không thêm giá, không thêm chữ nào khác.`;
 }
@@ -259,13 +277,14 @@ async function makeImage(prompt: string): Promise<Uint8Array> {
 }
 
 async function makeMenu(round: Round, config: Settings) {
-  const dishes = await dishList(round.menu_text);
+  const { dishes, group } = await readMenu(round.menu_text);
+  const saturday = saturdayOf(round.menu_date);
   const listText = dishes.map(dish => `- ${dish}`).join('\n');
-  const heading = `Menu ${dayName(round.menu_date)} ${showDate(round.menu_date)} (${round.menu_from} gửi):\n${listText}`;
+  const heading = `Menu ${dayName(saturday)} ${showDate(saturday)} (${round.menu_from} gửi):\n${listText}${group ? `\n${group} phụ trách` : ''}`;
   try {
     if (!OPENAI_KEY) throw new Error('chưa cài OPENAI_API_KEY');
-    const image = await makeImage(menuPrompt(dishes, round.menu_date));
-    const path = `menu/${round.menu_date}-${Date.now()}.png`;
+    const image = await makeImage(menuPrompt(dishes, saturday, group));
+    const path = `menu/${saturday}-${Date.now()}.png`;
     const type = image[0] === 0xff ? 'image/jpeg' : image[0] === 0x52 ? 'image/webp' : 'image/png';
     const { error: uploadError } = await admin.storage.from('message-media').upload(path, image, { contentType: type, upsert: true });
     if (uploadError) throw new Error(uploadError.message);
