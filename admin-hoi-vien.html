@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hội viên - Hội Tâm Linh</title>
   <link rel="stylesheet" href="assets/site.css">
+  <style>
+    .signup-review-panel{border:2px solid #e0a43a;background:#fffaf0}
+    .signup-review-panel .panel-heading{border-bottom-color:#f0dcb4}
+    #signup-review-count{display:inline-block;min-width:24px;margin-left:4px;padding:0 8px;border-radius:12px;background:#c0392b;color:#fff;font-size:14px;line-height:24px;text-align:center}
+    .signup-review-panel .table-wrap{overflow:visible}
+    .signup-review-table{background:#fff}
+    .signup-review-table .group-cell{min-width:200px}
+    .signup-review-done{padding:7px 16px;border:0;border-radius:8px;background:#216358;color:#fff;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+    .signup-review-done:disabled{opacity:.6;cursor:wait}
+  </style>
 </head>
 <body class="admin-body">
   <div class="admin-topbar">
@@ -20,7 +30,7 @@
       <nav>
         <a href="admin.html">Tổng quan</a>
         <a href="dang-bai.html">Đăng bài mới</a>
-        <a class="active" href="admin-hoi-vien.html">Hội viên</a>
+        <a class="active" href="admin-hoi-vien.html">Hội viên <span class="nav-badge" data-signup-badge hidden></span></a>
         <a href="admin-tin-nhan.html">Tin nhắn</a>
         <a href="admin-hop-thu.html">Hộp thư <span class="nav-badge" data-inbox-badge hidden></span></a>
         <a href="index.html">Xem website</a>
@@ -32,6 +42,18 @@
         <div><p>Quản lý</p><h1>Hội viên</h1></div>
         <a class="button secondary" href="admin-tin-nhan.html">Soạn tin nhắn</a>
       </header>
+
+      <section class="admin-panel signup-review-panel" id="signup-review" aria-labelledby="signup-review-title" hidden>
+        <div class="panel-heading">
+          <div><h2 id="signup-review-title">🔔 Đăng ký SMS mới từ website <span id="signup-review-count"></span></h2><p>Những người này tự đăng ký ở trang "Đăng ký nhận tin SMS" và đã là Active. Chọn group cho từng người rồi bấm "Xong".</p></div>
+        </div>
+        <div class="table-wrap">
+          <table class="admin-table signup-review-table">
+            <thead><tr><th>Họ tên</th><th>Số điện thoại</th><th>Ngày đăng ký</th><th>Group</th><th></th></tr></thead>
+            <tbody id="signup-review-list"></tbody>
+          </table>
+        </div>
+      </section>
 
       <section class="admin-panel contact-import-panel" aria-labelledby="contact-import-title">
         <div class="panel-heading">
@@ -111,6 +133,7 @@
     </main>
   </div>
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script type="module" src="assets/members.js?v=20261212a"></script>
+  <script type="module" src="assets/members.js?v=20261219a"></script>
+  <script type="module" src="assets/signup-badge.js?v=20261219a"></script>
 </body>
 </html>
