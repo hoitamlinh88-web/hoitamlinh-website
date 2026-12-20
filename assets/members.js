@@ -1,6 +1,7 @@
 import { supabase } from './supabase-client.js';
 import { requireRole, signOut } from './auth.js';
 import { loadGroups, createGroups, deleteGroup, renderGroupPicker } from './groups.js';
+import { setSignupBadge } from './signup-badge.js?v=20261219a';
 
 const access = await requireRole(['admin']);
 const notice = document.querySelector('#admin-notice');
@@ -27,7 +28,7 @@ async function loadMembers() {
   allGroups = await loadGroups(access.preview);
   renderFormGroupPicker(formGroupPicker ? formGroupPicker.get() : []);
   if (access.preview) return renderMembers(currentMembers.length ? currentMembers : sampleMembers);
-  const { data, error } = await supabase.from('members').select('id,full_name,phone,email,sms_opt_in,is_active,tags').order('full_name');
+  const { data, error } = await supabase.from('members').select('id,full_name,phone,email,sms_opt_in,is_active,tags,needs_review,notes,created_at').order('full_name');
   if (error) throw error;
   renderMembers(data || []);
 }
@@ -127,6 +128,7 @@ function renderMembers(members) {
     });
   });
   renderGroupManager();
+  renderSignupReview();
 
   tbody.querySelectorAll('[data-edit-id]').forEach(button => button.addEventListener('click', () => openMemberDialog(button.dataset.editId)));
 
@@ -144,6 +146,39 @@ function renderMembers(members) {
     renderMembers(currentMembers);
     showNotice(`${member.full_name}: ${next ? 'Active' : 'Inactive'}.`);
   }));
+}
+
+// People who signed up on dang-ky-sms.html: the database adds them as Active
+// with needs_review = true; an admin picks their group here and presses "Xong".
+function renderSignupReview() {
+  const panel = document.querySelector('#signup-review');
+  const list = document.querySelector('#signup-review-list');
+  const pending = currentMembers.filter(member => member.needs_review)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  setSignupBadge(pending.length);
+  document.querySelector('#signup-review-count').textContent = pending.length;
+  panel.hidden = !pending.length;
+  list.innerHTML = '';
+  pending.forEach(member => {
+    const row = document.createElement('tr');
+    const signedUp = member.created_at ? new Date(member.created_at).toLocaleString('vi-VN', { timeZone: 'America/Los_Angeles', dateStyle: 'short', timeStyle: 'short' }) : '';
+    row.innerHTML = `<td><strong>${escapeHtml(member.full_name)}</strong></td><td>${escapeHtml(member.phone || '')}</td><td>${escapeHtml(signedUp)}</td><td class="group-cell"></td><td><button type="button" class="signup-review-done">Xong</button></td>`;
+    list.appendChild(row);
+    const picker = renderGroupPicker(row.querySelector('.group-cell'), allGroups, member.tags || []);
+    row.querySelector('.signup-review-done').addEventListener('click', async event => {
+      const tags = picker.get();
+      if (!tags.length && !window.confirm(`Chưa chọn group cho ${member.full_name}. Vẫn bấm Xong?`)) return;
+      event.currentTarget.disabled = true;
+      if (!access.preview) {
+        const { error } = await supabase.from('members').update({ tags, needs_review: false, updated_at: new Date().toISOString() }).eq('id', member.id);
+        if (error) { event.currentTarget.disabled = false; return showNotice(error.message, 'error'); }
+      }
+      member.tags = tags;
+      member.needs_review = false;
+      renderMembers(currentMembers);
+      showNotice(tags.length ? `Đã thêm ${member.full_name} vào ${tags.join(', ')}.` : `Đã duyệt ${member.full_name}.`);
+    });
+  });
 }
 
 function phoneDigits(value) {
