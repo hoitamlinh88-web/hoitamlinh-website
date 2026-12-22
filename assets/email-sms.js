@@ -58,6 +58,9 @@ async function loadLog() {
   const { data, error } = await supabase.from('email_sms_log').select('created_at,from_email,subject,status,note').order('created_at', { ascending: false }).limit(8);
   const list = $('#email-sms-log');
   if (error) { list.innerHTML = `<p class="empty-state">${escapeHtml(error.message)}</p>`; return; }
+  // Gmail setup is done once: any email in the log proves it works, so the steps stay hidden.
+  // To see them again (new Gmail account, script deleted), open admin-tin-nhan.html#cai-dat-gmail.
+  $('#email-sms-setup').hidden = (data || []).length > 0 && window.location.hash !== '#cai-dat-gmail';
   list.innerHTML = (data || []).length
     ? data.map(row => {
       const [label, css] = LOG_LABELS[row.status] || [row.status, 'is-pending'];
