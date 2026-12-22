@@ -3,6 +3,7 @@
 //   { action: "remake", date }          (cron token) make that week's image again and resend it.
 //   { action: "incoming", phone, body } (twilio-inbox, header x-internal-key) a reply from the head or a helper.
 // If the head texts the menu earlier in the week (Mon–Fri, with the word "menu"), no reminder is sent that Friday.
+// Weeks whose Saturday falls within 2 days of a major US holiday are skipped: no reminder at all.
 // The head replies with the dishes, or asks the bot to text a helper ("hỏi cô Tuyết"). Whoever sends the
 // dishes, the bot makes a menu image with OpenAI and texts it (MMS) to the poster, who posts it in the
 // Facebook group. Settings (phones, helpers, hour) live in public.menu_settings; each Friday is a row in
@@ -86,6 +87,31 @@ async function settings(): Promise<Settings | null> {
 
 const update = (id: string, fields: Record<string, unknown>) => admin.from('menu_rounds').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id);
 
+// --- US holidays
+// No reminder when the Saturday is within HOLIDAY_DAYS of one of these (before or after). A menu the head
+// sends without being asked is still handled as usual.
+const HOLIDAY_DAYS = 2;
+function usHolidays(year: number): Array<{ name: string; date: string }> {
+  const iso = (month: number, day: number) => new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+  // The nth given weekday of a month (0 = Sunday).
+  const nth = (month: number, weekday: number, n: number) => iso(month, 1 + ((weekday - new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 7) % 7) + (n - 1) * 7);
+  const lastMonday = (month: number) => { const last = new Date(Date.UTC(year, month, 0)); return iso(month, last.getUTCDate() - ((last.getUTCDay() + 6) % 7)); };
+  return [
+    { name: 'New Year', date: iso(1, 1) },
+    { name: 'Memorial Day', date: lastMonday(5) },
+    { name: 'Independence Day', date: iso(7, 4) },
+    { name: 'Labor Day', date: nth(9, 1, 1) },
+    { name: 'Thanksgiving', date: nth(11, 4, 4) },
+    { name: 'Christmas', date: iso(12, 25) }
+  ];
+}
+function holidayNear(saturday: string): string | null {
+  const year = Number(saturday.slice(0, 4));
+  const near = [...usHolidays(year), ...usHolidays(year + 1)]
+    .find(holiday => Math.abs(Date.parse(holiday.date) - Date.parse(saturday)) <= HOLIDAY_DAYS * 86400_000);
+  return near ? near.name : null;
+}
+
 // --- Friday reminder
 async function remind(force: boolean) {
   const config = await settings();
@@ -93,6 +119,8 @@ async function remind(force: boolean) {
   if (!config) return { skipped: 'chưa có menu_settings' };
   const now = laNow();
   if (!force && (now.weekday !== 'Fri' || now.hour !== config.remind_hour)) return { skipped: `không phải ${config.remind_hour}h sáng thứ Sáu (${now.weekday} ${now.hour}h)` };
+  const holiday = holidayNear(saturdayOf(now.date));
+  if (holiday && !force) return { skipped: `tuần lễ ${holiday}, không nhắc` };
   const { data: existing } = await admin.from('menu_rounds').select('id,status').eq('menu_date', now.date).maybeSingle();
   if (existing) return { skipped: 'đã nhắc hôm nay', status: existing.status };
   const { data: round, error } = await admin.from('menu_rounds').insert({ menu_date: now.date, status: 'waiting_head', asked_name: config.head_name, asked_phone: config.head_phone }).select('id').single();
