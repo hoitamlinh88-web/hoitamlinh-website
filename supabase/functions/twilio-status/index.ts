@@ -11,6 +11,24 @@ const TWILIO_KEY_SID = Deno.env.get('TWILIO_API_KEY_SID') ?? '';
 const TWILIO_SERVICE = Deno.env.get('TWILIO_MESSAGING_SERVICE_SID') ?? '';
 const OPT_OUT_FOOTER = 'Hội Tâm Linh: Nhắn STOP để ngừng nhận tin. Reply STOP to opt out.'; // same as send-campaign
 
+// Members marked sms_only (phones that never receive MMS) get plain SMS. A text longer than SMS_LIMIT
+// (5 SMS parts with Vietnamese accents) goes out as two messages, "(1/2)" and "(2/2)", cut at the
+// paragraph, line, sentence or word closest to the middle. A picture is sent as a link.
+// Same code in send-campaign.
+const SMS_LIMIT = 335;
+function smsTexts(text: string, mediaUrl: string | null): string[] {
+  const full = (mediaUrl ? `${text}\n\nHình: ${mediaUrl}` : text).normalize('NFC').trim();
+  if (full.length <= SMS_LIMIT) return [full];
+  const middle = full.length / 2;
+  for (const pattern of [/\n\s*\n/g, /\n/g, /[.!?…]\s+/g, /\s+/g]) {
+    const cuts = [...full.matchAll(pattern)].map(match => match.index! + match[0].length)
+      .filter(cut => Math.abs(cut - middle) <= full.length * 0.2)
+      .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+    if (cuts.length) return [`(1/2) ${full.slice(0, cuts[0]).trim()}`, `(2/2) ${full.slice(cuts[0]).trim()}`];
+  }
+  return [full];
+}
+
 // A failed campaign message is sent again once, this long after the failure.
 const RETRY_MINUTES = 60;
 // Errors a retry cannot fix: opted out (STOP), invalid number, landline, not a mobile number.
@@ -45,30 +63,39 @@ async function scheduleRetry(admin: any, row: any, reason: string): Promise<bool
     .eq('id', row.id).eq('retry_count', 0).select('id');
   if (!claimed?.length) return true; // another callback already handled it
   const { data: campaign } = await admin.from('message_campaigns').select('message,media_url').eq('id', row.campaign_id).single();
-  const { data: member } = row.member_id ? await admin.from('members').select('sms_opt_in,is_active').eq('id', row.member_id).single() : { data: null };
+  const { data: member } = row.member_id ? await admin.from('members').select('sms_opt_in,is_active,sms_only').eq('id', row.member_id).single() : { data: null };
   if (!campaign || (member && (!member.sms_opt_in || !member.is_active))) return false;
 
   const when = new Date(Date.now() + RETRY_MINUTES * 60000);
-  const form = new URLSearchParams({
-    MessagingServiceSid: TWILIO_SERVICE,
-    To: row.destination,
-    Body: withOptOut(campaign.message),
-    SendAsMms: 'true',
-    ScheduleType: 'fixed',
-    SendAt: when.toISOString(),
-    StatusCallback: `${SUPABASE_URL}/functions/v1/twilio-status?token=${await expectedToken()}`
-  });
-  if (campaign.media_url) form.append('MediaUrl', campaign.media_url);
-  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
-    method: 'POST',
-    headers: { Authorization: `Basic ${btoa(`${TWILIO_KEY_SID}:${TWILIO_KEY_SECRET}`)}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.sid) return false;
+  // sms_only members get SMS again (both messages when the text was split), everyone else MMS.
+  const smsOnly = Boolean(member?.sms_only);
+  const texts = smsOnly ? smsTexts(withOptOut(campaign.message), campaign.media_url) : [withOptOut(campaign.message)];
+  const sids: string[] = [];
+  for (const [index, text] of texts.entries()) {
+    const form = new URLSearchParams({
+      MessagingServiceSid: TWILIO_SERVICE,
+      To: row.destination,
+      Body: text,
+      ScheduleType: 'fixed',
+      SendAt: new Date(when.getTime() + index * 60_000).toISOString(),
+      StatusCallback: `${SUPABASE_URL}/functions/v1/twilio-status?token=${await expectedToken()}`
+    });
+    if (!smsOnly) form.append('SendAsMms', 'true');
+    if (!smsOnly && campaign.media_url) form.append('MediaUrl', campaign.media_url);
+    const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${btoa(`${TWILIO_KEY_SID}:${TWILIO_KEY_SECRET}`)}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.sid) break;
+    sids.push(data.sid);
+  }
+  if (!sids.length) return false;
   await admin.from('message_recipients').update({
     status: 'scheduled',
-    provider_message_id: data.sid,
+    provider_message_id: sids[0],
+    second_message_id: sids[1] ?? null,
     error_message: `${reason} — hẹn gửi lại lúc ${showTime(when)}`
   }).eq('id', row.id);
   return true;
@@ -84,7 +111,7 @@ Deno.serve(async req => {
   const twilioStatus = params.get('MessageStatus') ?? '';
   const errorCode = params.get('ErrorCode');
   const mapped = MAPPED[twilioStatus];
-  if (!sid || !mapped) return new Response('ok');
+  if (!sid || !/^[A-Z]{2}[0-9a-f]{32}$/i.test(sid) || !mapped) return new Response('ok');
 
   const admin = createClient(SUPABASE_URL, SERVICE_KEY);
 
@@ -92,7 +119,7 @@ Deno.serve(async req => {
   await admin.from('sms_messages').update({ status: twilioStatus }).eq('provider_message_id', sid);
 
   // Campaign recipients. "sent" only moves a row forward from scheduled/sent.
-  const { data: row } = await admin.from('message_recipients').select('id,campaign_id,member_id,status,destination,retry_count').eq('provider_message_id', sid).maybeSingle();
+  const { data: row } = await admin.from('message_recipients').select('id,campaign_id,member_id,status,destination,retry_count').or(`provider_message_id.eq.${sid},second_message_id.eq.${sid}`).maybeSingle();
   if (!row) return new Response('ok');
   if (mapped === 'sent' && row.status !== 'scheduled') return new Response('ok');
 
@@ -106,7 +133,9 @@ Deno.serve(async req => {
     }
     if (row.retry_count) update.error_message = `${update.error_message} — gửi lại vẫn lỗi`;
   }
-  await admin.from('message_recipients').update(update).eq('id', row.id);
+  // A text split in two counts as failed when either message fails, whatever the other one reports.
+  const change = admin.from('message_recipients').update(update).eq('id', row.id);
+  await (mapped === 'failed' ? change : change.neq('status', 'failed'));
 
   if (errorCode === '21610' && row.member_id) {
     await admin.from('members').update({ sms_opt_in: false }).eq('id', row.member_id);
