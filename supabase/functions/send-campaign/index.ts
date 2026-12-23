@@ -5,7 +5,7 @@
 //   { action: "reply", phone, body }             -> send one text from the inbox
 //   { action: "inbox_webhook" }                  -> URL to paste into the Twilio Messaging Service
 // The email-inbox function may also send a campaign it created (header x-internal-key).
-// Every message goes out as MMS. Failed campaign messages are retried once, 1 hour later (twilio-status).
+// Every message goes out as MMS, except to members marked sms_only (plain SMS, long texts in two messages). Failed campaign messages are retried once, 1 hour later (twilio-status).
 // Secrets: TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET, TWILIO_MESSAGING_SERVICE_SID
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -33,6 +33,24 @@ const OPT_OUT_FOOTER = 'Hội Tâm Linh: Nhắn STOP để ngừng nhận tin. R
 function withOptOut(text: string): string {
   const body = String(text || '').trimEnd();
   return /\bSTOP\b/i.test(body) ? body : `${body}\n\n${OPT_OUT_FOOTER}`;
+}
+
+// Members marked sms_only (phones that never receive MMS) get plain SMS. A text longer than SMS_LIMIT
+// (5 SMS parts with Vietnamese accents) goes out as two messages, "(1/2)" and "(2/2)", cut at the
+// paragraph, line, sentence or word closest to the middle. A picture is sent as a link.
+// Same code in twilio-status.
+const SMS_LIMIT = 335;
+function smsTexts(text: string, mediaUrl: string | null): string[] {
+  const full = (mediaUrl ? `${text}\n\nHình: ${mediaUrl}` : text).normalize('NFC').trim();
+  if (full.length <= SMS_LIMIT) return [full];
+  const middle = full.length / 2;
+  for (const pattern of [/\n\s*\n/g, /\n/g, /[.!?…]\s+/g, /\s+/g]) {
+    const cuts = [...full.matchAll(pattern)].map(match => match.index! + match[0].length)
+      .filter(cut => Math.abs(cut - middle) <= full.length * 0.2)
+      .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+    if (cuts.length) return [`(1/2) ${full.slice(0, cuts[0]).trim()}`, `(2/2) ${full.slice(cuts[0]).trim()}`];
+  }
+  return [full];
 }
 
 function toE164(raw: string): string | null {
@@ -65,18 +83,33 @@ async function twilio(path: string, form: URLSearchParams) {
   return { ok: response.ok, sid: data.sid as string | undefined, status: data.status as string | undefined, code: data.code as number | undefined, message: data.message as string | undefined };
 }
 
-async function sendOne(to: string, body: string, mediaUrl: string | null, sendAt: string | null) {
+async function sendOne(to: string, body: string, mediaUrl: string | null, sendAt: string | null, smsOnly = false) {
   const form = new URLSearchParams({
     MessagingServiceSid: TWILIO_SERVICE,
     To: to,
     Body: body,
-    StatusCallback: `${SUPABASE_URL}/functions/v1/twilio-status?token=${await webhookToken('twilio-status')}`,
-    // Always MMS: long Vietnamese texts split into 10+ SMS parts that some carriers reject (error 30019).
-    SendAsMms: 'true'
+    StatusCallback: `${SUPABASE_URL}/functions/v1/twilio-status?token=${await webhookToken('twilio-status')}`
   });
+  // MMS: long Vietnamese texts split into 10+ SMS parts that some carriers reject (error 30019).
+  if (!smsOnly) form.append('SendAsMms', 'true');
   if (mediaUrl) form.append('MediaUrl', mediaUrl);
   if (sendAt) { form.append('ScheduleType', 'fixed'); form.append('SendAt', sendAt); }
   return twilio('Messages.json', form);
+}
+
+// One text to one phone: a single MMS, or for sms_only members one or two SMS (the second a little later,
+// so they arrive in order). `saved` runs after each accepted message, before the next one goes out, so
+// the status callback can already find its Twilio id.
+async function sendText(to: string, body: string, mediaUrl: string | null, sendAt: string | null, smsOnly: boolean, saved: (sid: string, index: number, text: string) => Promise<unknown>) {
+  const texts = smsOnly ? smsTexts(body, mediaUrl) : [body];
+  let sent: Awaited<ReturnType<typeof sendOne>> = { ok: false, sid: undefined, status: undefined, code: undefined, message: undefined };
+  for (const [index, text] of texts.entries()) {
+    if (index && !sendAt) await new Promise(resolve => setTimeout(resolve, 3000));
+    sent = await sendOne(to, text, smsOnly ? null : mediaUrl, sendAt && index ? new Date(Date.parse(sendAt) + 60_000).toISOString() : sendAt, smsOnly);
+    if (!sent.ok) break;
+    if (sent.sid) await saved(sent.sid, index, text);
+  }
+  return sent;
 }
 
 Deno.serve(async req => {
@@ -109,15 +142,15 @@ Deno.serve(async req => {
     const to = toE164(payload.phone);
     const body = String(payload.body || '').trim();
     if (!to || !body) return json({ error: 'Thiếu số điện thoại hoặc nội dung.' }, 400);
-    const { data: members } = await admin.from('members').select('id,phone,sms_opt_in');
+    const { data: members } = await admin.from('members').select('id,phone,sms_opt_in,sms_only');
     const member = (members || []).find(row => toE164(row.phone) === to);
     if (member && !member.sms_opt_in) return json({ error: 'Hội viên này đang Inactive (đã nhắn STOP hoặc chưa đồng ý). Không gửi được.' }, 400);
-    const sent = await sendOne(to, body, null, null);
+    const sent = await sendText(to, body, null, null, Boolean(member?.sms_only), async (sid, _index, text) => await admin.from('sms_messages')
+      .insert({ direction: 'out', phone: to, body: text, member_id: member?.id ?? null, provider_message_id: sid, status: 'queued', is_read: true, sent_by: userData!.user.id }));
     if (!sent.ok) {
       if (sent.code === 21610 && member) await admin.from('members').update({ sms_opt_in: false }).eq('id', member.id);
       return json({ error: `${sent.code ?? ''} ${sent.message ?? 'Lỗi Twilio'}`.trim() }, 502);
     }
-    await admin.from('sms_messages').insert({ direction: 'out', phone: to, body, member_id: member?.id ?? null, provider_message_id: sent.sid, status: sent.status ?? 'queued', is_read: true, sent_by: userData!.user.id });
     return json({ ok: true });
   }
 
@@ -128,12 +161,16 @@ Deno.serve(async req => {
 
   if (payload.action === 'cancel') {
     if (campaign.status !== 'scheduled') return json({ error: 'Chiến dịch này không ở trạng thái hẹn giờ.' }, 409);
-    const { data: scheduled } = await admin.from('message_recipients').select('id,provider_message_id').eq('campaign_id', campaignId).eq('status', 'scheduled');
+    const { data: scheduled } = await admin.from('message_recipients').select('id,provider_message_id,second_message_id').eq('campaign_id', campaignId).eq('status', 'scheduled');
     let canceled = 0;
     let failed = 0;
     for (const row of scheduled || []) {
-      const result = row.provider_message_id ? await twilio(`Messages/${row.provider_message_id}.json`, new URLSearchParams({ Status: 'canceled' })) : { ok: true };
-      if (result.ok) { canceled++; await admin.from('message_recipients').update({ status: 'canceled' }).eq('id', row.id); }
+      let stopped = true;
+      for (const sid of [row.provider_message_id, row.second_message_id].filter(Boolean)) {
+        const result = await twilio(`Messages/${sid}.json`, new URLSearchParams({ Status: 'canceled' }));
+        if (!result.ok) stopped = false;
+      }
+      if (stopped) { canceled++; await admin.from('message_recipients').update({ status: 'canceled' }).eq('id', row.id); }
       else failed++;
     }
     await admin.from('message_campaigns').update({ status: failed ? 'scheduled' : 'canceled', updated_at: new Date().toISOString() }).eq('id', campaignId);
@@ -153,7 +190,7 @@ Deno.serve(async req => {
   }
 
   const { data: recipients, error: recipientError } = await admin.from('message_recipients')
-    .select('id,destination,member_id,members(sms_opt_in,is_active)')
+    .select('id,destination,member_id,members(sms_opt_in,is_active,sms_only)')
     .eq('campaign_id', campaignId).eq('status', 'pending');
   if (recipientError) return json({ error: recipientError.message }, 500);
 
@@ -174,11 +211,10 @@ Deno.serve(async req => {
       await admin.from('message_recipients').update({ status: 'failed', error_message: 'Số điện thoại không hợp lệ' }).eq('id', recipient.id);
       continue;
     }
-    const sent = await sendOne(to, withOptOut(campaign.message), campaign.media_url, sendAt);
+    const sent = await sendText(to, withOptOut(campaign.message), campaign.media_url, sendAt, Boolean(member.sms_only), async (sid, index) => await admin.from('message_recipients')
+      .update(index ? { second_message_id: sid } : { status: sendAt ? 'scheduled' : 'sent', provider_message_id: sid, second_message_id: null, sent_at: sendAt ?? new Date().toISOString(), error_message: null }).eq('id', recipient.id));
     if (sent.ok) {
-      const status = sendAt ? 'scheduled' : 'sent';
       if (sendAt) result.scheduled++; else result.sent++;
-      await admin.from('message_recipients').update({ status, provider_message_id: sent.sid, sent_at: sendAt ?? new Date().toISOString(), error_message: null }).eq('id', recipient.id);
     } else if (sent.code === 21610) {
       // Recipient replied STOP: never text them again until they opt back in.
       result.opted_out++;
