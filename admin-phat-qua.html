@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phát quà - Hội Tâm Linh</title>
+  <link rel="stylesheet" href="assets/site.css?v=20261224a">
+  <style>
+    .gift-listen{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center;padding:20px}
+    .gift-mic{width:148px;height:148px;border:0;border-radius:50%;background:#216358;color:#fff;font:inherit;font-size:17px;font-weight:700;line-height:1.3;cursor:pointer}
+    .gift-mic svg{display:block;width:44px;height:44px;margin:0 auto 6px;fill:currentColor}
+    .gift-mic.is-on{background:#c0392b;animation:gift-pulse 1.6s infinite}
+    .gift-mic:disabled{background:#9aa5a0;cursor:not-allowed}
+    .gift-mic:focus-visible{outline:3px solid #e0a43a;outline-offset:3px}
+    @keyframes gift-pulse{0%{box-shadow:0 0 0 0 rgba(192,57,43,.45)}100%{box-shadow:0 0 0 22px rgba(192,57,43,0)}}
+    @media(prefers-reduced-motion:reduce){.gift-mic.is-on{animation:none}}
+    .gift-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+    .gift-chip{min-height:42px;padding:6px 18px;border:1px solid #cbd2ce;border-radius:22px;background:#fff;color:#26302b;font:inherit;font-weight:700;cursor:pointer}
+    .gift-chip.is-current{border-color:#216358;background:#216358;color:#fff}
+    .gift-heard{min-height:58px;margin:0;padding:12px 14px;border-radius:10px;background:#f3f6f4;font-size:20px;line-height:1.5;overflow-wrap:anywhere}
+    .gift-heard.is-interim{color:#6b756f}
+    .gift-result{min-height:24px;margin:8px 0 0;font-weight:700;color:#1b6a46}.gift-result.is-warn{color:#9a5b00}
+    .gift-type{display:flex;gap:8px;margin-top:12px}.gift-type input{flex:1;min-width:0;height:44px;padding:6px 12px;border:1px solid #cbd2ce;border-radius:8px;font:inherit}
+    .gift-hint{margin:0;padding:0 20px 18px;color:#5d6862;font-size:14px;line-height:1.6}
+    .gift-waiting{margin:0 0 16px;padding:12px 16px;border-radius:8px;background:#fff3dc;color:#7a5512;font-weight:700}
+    .gift-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:24px;align-items:start}
+    .gift-grid .admin-table input,.gift-grid .admin-table select{width:100%;min-width:0;height:38px;padding:4px 8px;border:1px solid transparent;border-radius:6px;background:transparent;font:inherit}
+    .gift-grid .admin-table input:hover,.gift-grid .admin-table select:hover{border-color:#cbd2ce}
+    .gift-grid .admin-table input:focus,.gift-grid .admin-table select:focus{border-color:#216358;background:#fff;outline:0}
+    .gift-grid .admin-table td{padding:6px 8px}.gift-grid .admin-table th{padding:10px 8px}
+    .gift-grid .gift-total{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
+    .gift-grid .num{width:96px}.gift-grid .unit{width:96px}
+    .gift-delete{border:0;background:transparent;color:#9b352f;font:inherit;font-weight:700;cursor:pointer;padding:8px}
+    .gift-form{display:grid;grid-template-columns:1.4fr 1fr auto;gap:8px;padding:14px 16px}
+    .gift-form input,.gift-title input{width:100%;min-width:0;height:42px;padding:6px 10px;border:1px solid #cbd2ce;border-radius:8px;font:inherit}
+    .gift-title{display:grid;gap:6px;padding:14px 16px;border-top:1px solid #e1e5e2;font-size:14px;font-weight:700}
+    .gift-tools{display:flex;gap:8px;flex-wrap:wrap}
+    @media(max-width:1100px){.gift-grid{grid-template-columns:1fr}}
+    @media(max-width:560px){.gift-listen{grid-template-columns:1fr;justify-items:center}.gift-listen>div{width:100%}.gift-grid .num,.gift-grid .unit{width:68px}}
+  </style>
+</head>
+<body class="admin-body">
+  <div class="admin-topbar">
+    <a class="admin-brand" href="admin.html">
+      <img src="https://rbxebagnwgmhrepnftwp.supabase.co/storage/v1/object/public/site-images/tam-linh.png" alt="">
+      <span><strong>Hội Tâm Linh</strong><small>Quản trị nội bộ</small></span>
+    </a>
+    <div class="admin-account"><span id="admin-user-name">Quản trị viên</span><button type="button" data-sign-out>Đăng xuất</button></div>
+  </div>
+
+  <div class="admin-layout">
+    <aside class="admin-sidebar" aria-label="Điều hướng quản trị">
+      <nav>
+        <a href="admin.html">Tổng quan</a>
+        <a href="dang-bai.html">Đăng bài mới</a>
+        <a href="admin-hoi-vien.html">Hội viên <span class="nav-badge" data-signup-badge hidden></span></a>
+        <a href="admin-tin-nhan.html">Tin nhắn</a>
+        <a href="admin-hop-thu.html">Hộp thư <span class="nav-badge" data-inbox-badge hidden></span></a>
+        <a class="active" href="admin-phat-qua.html">Phát quà</a>
+        <a href="index.html">Xem website</a>
+      </nav>
+    </aside>
+
+    <main class="admin-main">
+      <header class="admin-page-heading">
+        <div><p>Ngày hội Tâm Linh</p><h1>Phát quà</h1></div>
+        <button class="button primary" id="open-live" type="button">Mở màn hình live</button>
+      </header>
+
+      <p class="gift-waiting" id="gift-waiting" role="status" hidden></p>
+
+      <section class="admin-panel" aria-label="Đọc tên">
+        <div class="gift-listen">
+          <button class="gift-mic" id="gift-mic" type="button" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>
+            <span>Bắt đầu nghe</span>
+          </button>
+          <div>
+            <div class="gift-chips" id="gift-chips" role="group" aria-label="Mục đang đọc"></div>
+            <p class="gift-heard" id="gift-heard">Bấm nút micro rồi đọc tên.</p>
+            <p class="gift-result" id="gift-result" role="status"></p>
+            <form class="gift-type" id="gift-type">
+              <input id="gift-text" autocomplete="off" aria-label="Gõ thay cho đọc" placeholder="Hoặc gõ: Hải 1 thùng">
+              <button class="button" type="submit">Ghi</button>
+            </form>
+          </div>
+        </div>
+        <p class="gift-hint">Đọc tên trước, số sau: “Hải 100”, “Hải 1 thùng”. Muốn qua mục khác thì đọc tên mục: “tới cam”. Đọc nhầm thì nói “xóa” để bỏ dòng vừa ghi.</p>
+      </section>
+
+      <div class="gift-grid">
+        <section class="admin-panel" aria-labelledby="gift-items-title">
+          <div class="panel-heading"><div><h2 id="gift-items-title">Các mục</h2><p>Chỉ những mục trong bảng này mới được nhận ra khi đọc.</p></div></div>
+          <div class="table-wrap"><table class="admin-table">
+            <thead><tr><th>Mục</th><th>Đơn vị</th><th>Tổng</th><th></th></tr></thead>
+            <tbody id="gift-items"></tbody>
+          </table></div>
+          <form class="gift-form" id="gift-item-form">
+            <input id="gift-item-name" required maxlength="60" autocomplete="off" aria-label="Tên mục" placeholder="Tên mục (Gạo)">
+            <input id="gift-item-unit" maxlength="30" autocomplete="off" aria-label="Đơn vị" placeholder="Đơn vị (bao)">
+            <button class="button primary" type="submit">Thêm</button>
+          </form>
+          <label class="gift-title">Tựa đề trên màn hình live<input id="gift-title" maxlength="80" autocomplete="off"></label>
+        </section>
+
+        <section class="admin-panel" aria-labelledby="gift-list-title">
+          <div class="panel-heading">
+            <div><h2 id="gift-list-title">Danh sách đăng ký <span id="gift-count"></span></h2><p>Bấm vào ô để sửa tên hoặc số.</p></div>
+            <div class="gift-tools"><button class="button" id="gift-export" type="button">Tải Excel (CSV)</button><button class="button" id="gift-clear" type="button">Xóa hết</button></div>
+          </div>
+          <div class="table-wrap"><table class="admin-table">
+            <thead><tr><th>Tên</th><th>Số</th><th>Đơn vị</th><th>Mục</th><th></th></tr></thead>
+            <tbody id="gift-list"></tbody>
+          </table></div>
+        </section>
+      </div>
+      <div class="editor-notice" id="gift-notice" role="status" hidden></div>
+    </main>
+  </div>
+  <script type="module" src="assets/gift-admin.js?v=20261224a"></script>
+  <script type="module" src="assets/signup-badge.js?v=20261219a"></script>
+</body>
+</html>
