@@ -80,8 +80,8 @@ export function createStore({ preview = false, onChange = () => {} } = {}) {
 
   const api = {
     data, load,
-    async addPledge({ item, name, amount, unit }) {
-      const row = { id: crypto.randomUUID(), item_id: item.id, person_name: name.slice(0, 120), amount: Math.round(amount * 100) / 100, unit: (unit || '').slice(0, 30), created_at: new Date().toISOString() };
+    async addPledge({ item, name, amount, unit, member }) {
+      const row = { id: crypto.randomUUID(), item_id: item.id, person_name: name.slice(0, 120), member_id: member?.id || null, amount: Math.round(amount * 100) / 100, unit: (unit || '').slice(0, 30), created_at: new Date().toISOString() };
       if (preview) { writeDemo(state => state.pledges.unshift(row)); return changed(); }
       queue.push(row);
       saveQueue();

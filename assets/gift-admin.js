@@ -1,6 +1,8 @@
 import { requireRole, signOut } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261224a';
-import { parseSpeech, formatAmount } from './gift-parser.js?v=20261224a';
+import { supabase } from './supabase-client.js';
+import { findMembers, sureMember } from './gift-names.js?v=20261224b';
+import { createStore, totalsOf } from './gift-store.js?v=20261224b';
+import { parseSpeech, formatAmount } from './gift-parser.js?v=20261224b';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -26,6 +28,53 @@ const attempt = async (work, done) => {
   }
 };
 
+/* ---------- Members ---------- */
+let members = [];
+let askingId = null;    // the line whose member is being asked about, next to the microphone
+const labelOf = member => member.label;
+const memberById = id => members.find(member => member.id === id) || null;
+
+async function loadMembers() {
+  let rows = [];
+  if (access.preview) rows = ['Hai Hoa', 'Hai Tuyet', 'Anh Khai', 'Châu Ninh', 'Lan Nguyen', 'Cassie - Hien Tran'].map((full_name, n) => ({ id: `m${n}`, full_name }));
+  else for (let from = 0; ; from += 1000) {
+    const { data: page, error } = await supabase.from('members').select('id,full_name,phone').order('full_name').order('id').range(from, from + 999);
+    if (error) throw error;
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  const seen = new Map();
+  rows.forEach(row => seen.set(row.full_name, (seen.get(row.full_name) || 0) + 1));
+  members = rows.map(row => ({ ...row, label: seen.get(row.full_name) > 1 && row.phone ? `${row.full_name} (…${row.phone.slice(-4)})` : row.full_name }));
+  $('#gift-members').innerHTML = members.map(member => `<option value="${escapeHtml(member.label)}"></option>`).join('');
+}
+// Members already chosen today come first.
+const choicesFor = name => {
+  const used = new Set(data.pledges.map(row => row.member_id).filter(Boolean));
+  return findMembers(name, members).sort((a, b) => used.has(b.id) - used.has(a.id));
+};
+const pickButtons = (row, choices) => choices.map(member => `<button type="button" class="gift-pick" data-pledge="${row.id}" data-member="${member.id}">${escapeHtml(labelOf(member))}</button>`).join('');
+
+function memberCell(row) {
+  const member = memberById(row.member_id);
+  const choices = member ? [] : choicesFor(row.person_name);
+  const hint = choices.length ? 'Hoặc gõ tên khác' : 'Không có trong danh sách';
+  return `<div class="gift-who">${pickButtons(row, choices.slice(0, 3))}<input name="member" list="gift-members" autocomplete="off" value="${escapeHtml(member ? labelOf(member) : '')}" placeholder="${choices.length > 3 ? `Còn ${choices.length - 3} người, gõ để tìm` : hint}" aria-label="Hội viên"></div>`;
+}
+
+function renderAsk() {
+  const row = data.pledges.find(entry => entry.id === askingId && !entry.member_id);
+  const choices = row ? choicesFor(row.person_name) : [];
+  const box = $('#gift-ask');
+  box.hidden = !choices.length;
+  setHtml(box, choices.length ? `<strong>${escapeHtml(row.person_name)} nào?</strong>${pickButtons(row, choices)}` : '');
+}
+
+document.addEventListener('click', event => {
+  const pick = event.target.closest('.gift-pick');
+  if (pick) attempt(() => store.updatePledge(pick.dataset.pledge, { member_id: pick.dataset.member }));
+});
+
 /* ---------- Tables ---------- */
 const store = createStore({ preview: access.preview, onChange: render });
 const data = store.data;
@@ -47,10 +96,12 @@ function render() {
     <td><button type="button" class="gift-delete" aria-label="Xóa mục ${escapeHtml(item.name)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="4">Chưa có mục nào. Thêm mục đầu tiên ở dưới.</td></tr>');
   setHtml($('#gift-list'), data.pledges.map(row => `<tr data-id="${row.id}">
     <td><input name="person_name" maxlength="120" value="${escapeHtml(row.person_name)}" aria-label="Tên"></td>
+    <td class="member">${memberCell(row)}</td>
     <td class="num"><input name="amount" inputmode="decimal" value="${Number(row.amount)}" aria-label="Số"></td>
     <td class="unit"><input name="unit" maxlength="30" value="${escapeHtml(row.unit)}" aria-label="Đơn vị"></td>
     <td><select name="item_id" aria-label="Mục">${data.items.map(item => `<option value="${item.id}"${item.id === row.item_id ? ' selected' : ''}>${escapeHtml(item.name)}</option>`).join('')}</select></td>
-    <td><button type="button" class="gift-delete" aria-label="Xóa ${escapeHtml(row.person_name)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="5">Chưa có ai. Bấm micro và đọc tên đầu tiên.</td></tr>');
+    <td><button type="button" class="gift-delete" aria-label="Xóa ${escapeHtml(row.person_name)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="6">Chưa có ai. Bấm micro và đọc tên đầu tiên.</td></tr>');
+  renderAsk();
   $('#gift-count').textContent = data.pledges.length ? `(${data.pledges.length})` : '';
   if (document.activeElement !== $('#gift-title')) $('#gift-title').value = data.board.title || '';
   const waiting = $('#gift-waiting');
@@ -78,12 +129,22 @@ $('#gift-list').addEventListener('change', event => {
   const { name } = event.target;
   const row = data.pledges.find(entry => entry.id === event.target.closest('tr').dataset.id);
   let value = event.target.value.trim();
+  if (name === 'member') {
+    const member = members.find(entry => entry.label.toLowerCase() === value.toLowerCase());
+    if (value && !member) {
+      event.target.value = memberById(row.member_id)?.label || '';
+      return showNotice(`Không có “${value}” trong danh sách Hội viên.`, 'error');
+    }
+    return attempt(() => store.updatePledge(row.id, { member_id: member?.id || null }));
+  }
   if (name === 'amount') value = Number(/^\d{1,3}([.,]\d{3})+$/.test(value) ? value.replace(/[.,]/g, '') : value.replace(',', '.'));
   if ((name === 'person_name' && !value) || (name === 'amount' && !(value > 0))) {
     event.target.value = row[name];
     return showNotice(name === 'amount' ? 'Số phải lớn hơn 0.' : 'Tên không được để trống.', 'error');
   }
-  attempt(() => store.updatePledge(row.id, { [name]: value }));
+  const values = { [name]: value };
+  if (name === 'person_name') values.member_id = sureMember(value, members)?.id || null;
+  attempt(() => store.updatePledge(row.id, values));
 });
 $('#gift-list').addEventListener('click', event => {
   if (event.target.closest('.gift-delete')) attempt(() => store.removePledge(event.target.closest('tr').dataset.id));
@@ -109,7 +170,7 @@ $('#gift-clear').addEventListener('click', () => {
 $('#gift-export').addEventListener('click', () => {
   // A leading = + - @ would run as a formula in Excel.
   const cell = value => `"${String(value ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const lines = [['Mục', 'Tên', 'Số', 'Đơn vị', 'Lúc'], ...[...data.pledges].reverse().map(row => [itemById(row.item_id)?.name, row.person_name, Number(row.amount), row.unit, new Date(row.created_at).toLocaleString('vi-VN', { timeZone: 'America/Los_Angeles' })])];
+  const lines = [['Mục', 'Tên', 'Hội viên', 'Số', 'Đơn vị', 'Lúc'], ...[...data.pledges].reverse().map(row => [itemById(row.item_id)?.name, row.person_name, memberById(row.member_id)?.full_name, Number(row.amount), row.unit, new Date(row.created_at).toLocaleString('vi-VN', { timeZone: 'America/Los_Angeles' })])];
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(line => line.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
   link.download = 'phat-qua.csv';
@@ -123,10 +184,16 @@ let carry = [], carryAt = 0;
 const showResult = (message, warn = false) => { $('#gift-result').textContent = message; $('#gift-result').classList.toggle('is-warn', warn); };
 
 function hear(alternatives) {
-  const context = { items: data.items, current: currentItem(), carry: Date.now() - carryAt < 5000 ? carry : [] };
+  const isKnown = name => findMembers(name, members).length > 0;
+  const context = { isKnown, items: data.items, current: currentItem(), carry: Date.now() - carryAt < 5000 ? carry : [] };
   const parsed = alternatives.map(text => parseSpeech(text, context));
   // The browser's second guess is used only when its first one means nothing here.
-  const best = parsed[0].events.length ? 0 : Math.max(0, parsed.findIndex(result => result.events.length && !result.unclear));
+  let best = parsed[0].events.length ? 0 : Math.max(0, parsed.findIndex(result => result.events.length && !result.unclear));
+  // Same lines and amounts, but a later guess has names that are in the member list: take that one.
+  const pledges = result => result.events.filter(event => event.type === 'pledge');
+  const shape = result => JSON.stringify(result.events.map(event => [event.type, event.item?.id, event.amount, event.unit]));
+  const known = result => pledges(result).filter(event => isKnown(event.name)).length;
+  parsed.forEach((result, index) => { if (shape(result) === shape(parsed[best]) && known(result) > known(parsed[best])) best = index; });
   const { events, rest, unclear } = parsed[best];
   $('#gift-heard').textContent = alternatives[best];
   $('#gift-heard').classList.remove('is-interim');
@@ -139,8 +206,12 @@ function hear(alternatives) {
       said.push(`Qua mục ${event.item.name}`);
       attempt(() => store.updateBoard({ current_item_id: event.item.id }));
     } else if (event.type === 'pledge') {
-      said.push(`Đã ghi: ${event.name} ${formatAmount(event.amount, event.unit)} (${event.item.name})`);
-      attempt(() => store.addPledge(event));
+      const member = sureMember(event.name, members);
+      const isMember = member || isKnown(event.name);
+      said.push(`Đã ghi: ${event.name} ${formatAmount(event.amount, event.unit)} (${event.item.name})${member ? `, hội viên ${labelOf(member)}` : isMember ? '' : ', không có trong danh sách hội viên'}`);
+      attempt(() => store.addPledge({ ...event, member }));
+      askingId = data.pledges[0]?.id;
+      renderAsk();
     } else if (data.pledges[0]) {
       const last = data.pledges[0];
       said.push(`Đã xóa: ${last.person_name} ${formatAmount(last.amount, last.unit)}`);
@@ -225,4 +296,6 @@ mic.addEventListener('click', () => {
   listen();
 });
 
+await loadMembers().catch(error => showNotice(`Chưa tải được danh sách Hội viên: ${error.message}`, 'error'));
+window.addEventListener('focus', () => loadMembers().then(render).catch(() => {}));
 await store.load();

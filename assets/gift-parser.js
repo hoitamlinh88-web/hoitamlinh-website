@@ -137,13 +137,14 @@ export const isCurrency = unit => Boolean(unit) && CURRENCY.some(phrase => phras
 
 // items: [{ id, name, unit }], current: the item now being read,
 // carry: words left over from the previous sentence (a name said just before a pause).
-export function parseSpeech(text, { items = [], current = null, carry = [] } = {}) {
+// isKnown(name): whether the name belongs to a member; used to find the name inside a longer sentence.
+export function parseSpeech(text, { items = [], current = null, carry = [], isKnown = () => false } = {}) {
   const spoken = tokenize(text);
   if (UNDO.has(spoken.map(wordKey).join(' '))) return { events: [{ type: 'undo' }], rest: [], unclear: false };
 
   // "Hải" … "100": the earlier words count only when this sentence starts with the number and has no name of its own.
   if (carry.length) {
-    const alone = parseSpeech(text, { items, current });
+    const alone = parseSpeech(text, { items, current, isKnown });
     if (alone.events.length || !readNumber(spoken.map(wordKey), 0)) return alone;
   }
   const words = [...carry, ...spoken];
@@ -176,7 +177,13 @@ export function parseSpeech(text, { items = [], current = null, carry = [] } = {
 
     const number = buffer.length ? readNumber(keys, i) : null;
     if (number) {
-      const name = cleanName(buffer);
+      let name = cleanName(buffer);
+      if (name.length > 4 && !isKnown(name.join(' '))) {
+        const at = name.findIndex((_, index) => index > 0 && isKnown(name.slice(index).join(' ')));
+        if (at > 0) name = name.slice(HONORIFICS.has(wordKey(name[at - 1])) ? at - 1 : at);
+      }
+      // Speech recognition writes "Hải" as the number "hai" when it stands alone.
+      if (name.length === 1 && wordKey(name[0]) === 'hai') name = ['Hải'];
       let [amount, length] = number;
       const after = unitAt(i + length);
       const singleWord = length === 1 && (DIGITS.has(keys[i]) || keys[i] === TRAM);
