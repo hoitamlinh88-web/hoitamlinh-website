@@ -1,6 +1,6 @@
 import { requireRole } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261224e';
-import { itemLabel, pledgeText } from './gift-parser.js?v=20261224e';
+import { createStore, totalsOf } from './gift-store.js?v=20261224f';
+import { itemLabel, pledgeText } from './gift-parser.js?v=20261224f';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);

@@ -2,7 +2,7 @@
 // gift board: { type:'item', item } | { type:'pledge', name, amount, unit, item } | { type:'undo' }.
 // Pure functions, no page or database access.
 
-import { NAME_WORDS, CHATTER } from './gift-name-words.js?v=20261224e';
+import { NAME_WORDS, CHATTER } from './gift-name-words.js?v=20261224f';
 
 const TONES = /[\u0300\u0301\u0303\u0309\u0323]/g;
 // "hòa" and "hoà" must match, so the tone mark is moved to the end of the word.
@@ -144,6 +144,16 @@ const SYLLABLE = /^(ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdđghklmnpqrstvx])?[aei
 // Keeps only the family and given names that stand just before the number:
 // "cảm ơn anh Hải nha" → "Hải". "Cô Bảy" keeps its title, "Bảy" alone would read as a number.
 function onlyName(words, isKnown) {
+  const name = nameBeforeNumber(words, isKnown);
+  // A member's full name wins even with a word like "nha" in it ("Thái Nhã Võ" heard as "Thái Nha Võ").
+  for (let start = 0; start < words.length - Math.max(1, name.length); start += 1) {
+    const full = words.slice(start);
+    if (isKnown(full.join(' ')) && !HONORIFICS.has(wordKey(full[0]))) return full;
+  }
+  return name;
+}
+
+function nameBeforeNumber(words, isKnown) {
   const keys = words.map(wordKey);
   for (let at = 0; at < keys.length; at += 1) {
     const phrase = matchAny(keys, at, NOT_NAME_PHRASES);

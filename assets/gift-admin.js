@@ -1,8 +1,8 @@
 import { requireRole, signOut } from './auth.js';
 import { supabase } from './supabase-client.js';
-import { findMembers, sureMember } from './gift-names.js?v=20261224e';
-import { createStore, totalsOf } from './gift-store.js?v=20261224e';
-import { parseSpeech, itemLabel, pledgeText } from './gift-parser.js?v=20261224e';
+import { findMembers, sureMember } from './gift-names.js?v=20261224f';
+import { createStore, totalsOf } from './gift-store.js?v=20261224f';
+import { parseSpeech, itemLabel, pledgeText } from './gift-parser.js?v=20261224f';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
