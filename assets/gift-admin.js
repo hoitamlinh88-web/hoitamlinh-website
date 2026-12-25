@@ -1,8 +1,8 @@
 import { requireRole, signOut } from './auth.js';
 import { supabase } from './supabase-client.js';
-import { findMembers, sureMember } from './gift-names.js?v=20261224g';
-import { createStore, totalsOf } from './gift-store.js?v=20261224g';
-import { parseSpeech, itemLabel, pledgeText } from './gift-parser.js?v=20261224g';
+import { findMembers, sureMember } from './gift-names.js?v=20261225a';
+import { createStore, totalsOf } from './gift-store.js?v=20261225a';
+import { parseSpeech, isFact, itemLabel, pledgeText } from './gift-parser.js?v=20261225a';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -92,7 +92,7 @@ function render() {
   setHtml($('#gift-items'), data.items.map(item => `<tr data-id="${item.id}">
     <td><input name="name" maxlength="60" value="${escapeHtml(item.name)}" aria-label="Tên mục"></td>
     <td class="unit"><input name="unit" maxlength="30" value="${escapeHtml(item.unit)}" aria-label="Đơn vị"></td>
-    <td class="gift-total">${escapeHtml(totalText(item, data.pledges.filter(row => row.item_id === item.id)))}</td>
+    <td class="gift-total">${isFact(item) ? `<input name="value" maxlength="30" value="${escapeHtml(item.value)}" placeholder="${item.kind === 'word' ? 'Màu' : 'Số'}" aria-label="${escapeHtml(itemLabel(item))}">` : escapeHtml(totalText(item, data.pledges.filter(row => row.item_id === item.id)))}</td>
     <td><button type="button" class="gift-delete" aria-label="Xóa mục ${escapeHtml(item.name)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="4">Chưa có mục nào. Thêm mục đầu tiên ở dưới.</td></tr>');
   setHtml($('#gift-list'), data.pledges.map(row => `<tr data-id="${row.id}">
     <td><input name="person_name" maxlength="120" value="${escapeHtml(row.person_name)}" aria-label="Tên"></td>
@@ -170,7 +170,7 @@ $('#gift-clear').addEventListener('click', () => {
 $('#gift-export').addEventListener('click', () => {
   // A leading = + - @ would run as a formula in Excel.
   const cell = value => `"${String(value ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const lines = [['Mục', 'Tên', 'Hội viên', 'Số', 'Đơn vị', 'Lúc'], ...[...data.pledges].reverse().map(row => [itemLabel(itemById(row.item_id)), row.person_name, memberById(row.member_id)?.full_name, Number(row.amount), row.unit, new Date(row.created_at).toLocaleString('vi-VN', { timeZone: 'America/Los_Angeles' })])];
+  const lines = [['Mục', 'Tên', 'Hội viên', 'Số', 'Đơn vị', 'Lúc'], ...data.items.filter(item => isFact(item) && item.value).map(item => [itemLabel(item), '', '', item.value, item.unit, '']), ...[...data.pledges].reverse().map(row => [itemLabel(itemById(row.item_id)), row.person_name, memberById(row.member_id)?.full_name, Number(row.amount), row.unit, new Date(row.created_at).toLocaleString('vi-VN', { timeZone: 'America/Los_Angeles' })])];
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(line => line.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
   link.download = 'phat-qua.csv';
@@ -181,6 +181,7 @@ $('#open-live').addEventListener('click', () => window.open(`man-hinh-phat-qua.h
 
 /* ---------- What was said ---------- */
 let carry = [], carryAt = 0;
+let lastValue = null;   // { id, value }: what a colour or number was before it was read, so "xóa" can put it back
 const showResult = (message, warn = false) => { $('#gift-result').textContent = message; $('#gift-result').classList.toggle('is-warn', warn); };
 
 function hear(alternatives) {
@@ -207,12 +208,22 @@ function hear(alternatives) {
       said.push(`Qua mục ${itemLabel(event.item)}`);
       attempt(() => store.updateBoard({ current_item_id: event.item.id }));
     } else if (event.type === 'pledge') {
+      lastValue = null;
       const member = sureMember(event.name, members);
       const isMember = member || isKnown(event.name);
       said.push(`Đã ghi: ${event.name} ${pledgeText(event.item, event.amount, event.unit)} (${itemLabel(event.item)})${member ? `, hội viên ${labelOf(member)}` : isMember ? '' : ', không có trong danh sách hội viên'}`);
       attempt(() => store.addPledge({ ...event, member }));
       askingId = data.pledges[0]?.id;
       renderAsk();
+    } else if (event.type === 'value') {
+      said.push(`${itemLabel(event.item)}: ${event.value}`);
+      lastValue = { id: event.item.id, value: itemById(event.item.id)?.value || '' };
+      attempt(() => store.updateItem(event.item.id, { value: event.value }));
+    } else if (event.type === 'undo' && lastValue) {
+      const { id, value } = lastValue;
+      lastValue = null;
+      said.push(`${itemLabel(itemById(id))}: ${value || 'đã bỏ'}`);
+      attempt(() => store.updateItem(id, { value }));
     } else if (event.type === 'unsure') {
       unsure = event;
     } else if (event.type === 'which') {

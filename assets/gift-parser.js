@@ -2,7 +2,7 @@
 // gift board: { type:'item', item } | { type:'pledge', name, amount, unit, item } | { type:'undo' }.
 // Pure functions, no page or database access.
 
-import { NAME_WORDS, CHATTER } from './gift-name-words.js?v=20261224g';
+import { NAME_WORDS, CHATTER } from './gift-name-words.js?v=20261225a';
 
 const TONES = /[\u0300\u0301\u0303\u0309\u0323]/g;
 // "hòa" and "hoà" must match, so the tone mark is moved to the end of the word.
@@ -113,6 +113,10 @@ export const envelopeValue = item => {
   const match = /^\s*l[iì]\s*x[iì]\D*(\d+)/i.exec(String(item?.name || '').normalize('NFC'));
   return match ? Number(match[1]) : 0;
 };
+// Items that hold one fact: a colour ("Màu đèn cầy": Đỏ) or a number ("Lá phép": 50).
+export const isFact = item => item?.kind === 'word' || item?.kind === 'number';
+const COLOURS = setOf('đỏ vàng trắng xanh hồng tím cam đen nâu bạc');
+const FACT_FILLER = setOf('là màu có số được chọn lấy');
 const ENVELOPE_WORDS = phrases(['lì xì', 'li xi', 'lixi', 'bao lì xì', 'phong bì lì xì', 'tiền lì xì', 'tiền']);
 const ENVELOPE_UNITS = setOf('bao cái phong');
 
@@ -262,6 +266,21 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
   const events = [];
   let active = current, buffer = [], unclear = false;
   const switchTo = item => { active = item; events.push({ type: 'item', item }); };
+  // "màu đèn cầy đỏ", "lá phép 50", or only "đỏ" / "50" while that item is open. Returns the words used.
+  function readFact(at, justNamed) {
+    let next = at, sawColour = false;
+    while (FACT_FILLER.has(keys[next])) { sawColour ||= keys[next] === wordKey('màu'); next += 1; }
+    if (active.kind === 'number') {
+      const number = readNumber(keys, next);
+      if (!number) return 0;
+      events.push({ type: 'value', item: active, value: String(number[0]) });
+      return next + number[1] + (unitAt(next + number[1])?.length || 0) - at;
+    }
+    // On its own "cam" is the fruit; "màu cam" is the colour.
+    if (!COLOURS.has(keys[next]) || (!justNamed && !sawColour && findItem(next))) return 0;
+    events.push({ type: 'value', item: active, value: titleCase([words[next].toLowerCase()]) });
+    return next + 1 - at;
+  }
 
   for (let i = 0; i < words.length;) {
     // "cam", "tới cam", "giờ qua mục cam"
@@ -280,9 +299,14 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
       switchTo(target.item);
       buffer = [];
       i += target.keys.length;
+      if (isFact(active)) i += readFact(i, true);
       continue;
     }
 
+    if (isFact(active) && isFillerOnly(buffer)) {
+      const used = readFact(i, false);
+      if (used) { buffer = []; i += used; continue; }
+    }
     const part = (cued || isFillerOnly(buffer)) && findPart(i);
     if (part && (cued || !readNumber(keys, i + part.length))) {   // "Hoa Hồng 2 thùng" is a person
       if (part.items.length === 1) switchTo(part.items[0]);

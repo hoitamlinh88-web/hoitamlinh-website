@@ -1,7 +1,7 @@
 // The screen for the room: every item is a row with the people who gave it, and the row being read lights up.
 import { requireRole } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261224g';
-import { envelopeValue, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261224g';
+import { createStore, totalsOf } from './gift-store.js?v=20261225a';
+import { envelopeValue, isFact, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261225a';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -24,8 +24,16 @@ function fitPeople(box) {
   const people = [...box.children];
   people.forEach(person => { person.hidden = false; });
   const limit = box.parentElement;
-  const tooBig = () => box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > limit.clientHeight + 1;
+  const height = limit.classList.contains('is-current') ? box : limit;   // the lit row grows, up to a limit
+  const tooBig = () => box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > height.clientHeight + 1;
+  box.style.fontSize = '';
   if (!people.length || !tooBig()) return;
+  if (height === box) {   // a crowded lit row first tries slightly smaller letters
+    for (const size of ['.93em', '.86em', '.8em']) {
+      box.style.fontSize = size;
+      if (!tooBig()) return;
+    }
+  }
   const more = element('span', 'more');
   box.append(more);
   for (let shown = people.length - 1; shown >= 0; shown -= 1) {
@@ -44,16 +52,22 @@ const fitAll = () => {
   document.querySelectorAll('.row-people').forEach(fitPeople);
 };
 
+// The colour or number that was read; names read in that part add up instead.
+function factText(item) {
+  return item.value || totalText({ ...item, unit: '' }, data.pledges.filter(row => row.item_id === item.id).map(row => ({ ...row, unit: '' })));
+}
+
 function drawLatest(current) {
   if (shownItem !== current?.id) { shownItem = current?.id; before = new Set(data.pledges.map(row => row.id)); }
   const latest = data.pledges[0];
   const fresh = latest && (latest.item_id === current?.id || !before.has(latest.id)) ? latest : null;
   const item = fresh ? data.items.find(entry => entry.id === fresh.item_id) : current;
-  $('#latest-item').textContent = fresh ? itemLabel(item) : 'Bây giờ tới';
-  $('#latest-name').textContent = fresh ? fresh.person_name : itemLabel(item);
+  const fact = !fresh && isFact(item) ? factText(item) : '';
+  $('#latest-item').textContent = fact ? itemLabel(item) : fresh ? itemLabel(item) : 'Bây giờ tới';
+  $('#latest-name').textContent = fact || (fresh ? fresh.person_name : itemLabel(item));
   $('#latest-amount').textContent = fresh ? pledgeText(item, fresh.amount, fresh.unit) : '';
   $('#latest').classList.toggle('is-long', $('#latest').textContent.replace(/\s+/g, ' ').length > 38);
-  const key = fresh ? fresh.id : `item-${current?.id}`;
+  const key = fresh ? fresh.id : `item-${current?.id}-${fact}`;
   const isNew = key !== shownKey;
   shownKey = key;
   if (isNew) {
@@ -90,12 +104,21 @@ function render(latestData) {
   $('#title').textContent = data.board.title || 'Phân Chia Công Đức';
   const isNew = drawLatest(current);
 
-  const columns = Math.min(3, Math.ceil(data.items.length / ROWS_IN_ONE_COLUMN));
-  const perColumn = Math.ceil(data.items.length / (columns === 3 && data.items.length <= 32 ? 2 : columns));
+  const facts = data.items.filter(isFact);
+  $('#facts').hidden = !facts.length;
+  $('#facts').replaceChildren(...facts.map(item => {
+    const box = element('div', `fact${item === current ? ' is-current' : ''}${item === current && isNew ? ' is-lit' : ''}`, itemLabel(item));
+    box.append(element('b', '', factText(item) || '…'));
+    return box;
+  }));
+
+  const items = data.items.filter(item => !isFact(item));
+  const columns = items.length <= ROWS_IN_ONE_COLUMN ? 1 : items.length <= 32 ? 2 : 3;
+  const perColumn = Math.max(1, Math.ceil(items.length / columns));
   const board = [];
-  for (let at = 0; at < data.items.length; at += perColumn) {
+  for (let at = 0; at < items.length; at += perColumn) {
     const column = element('div', 'column');
-    column.append(...data.items.slice(at, at + perColumn).map(item => drawRow(item, item === current, isNew)));
+    column.append(...items.slice(at, at + perColumn).map(item => drawRow(item, item === current, isNew)));
     board.push(column);
   }
   $('#board').replaceChildren(...board);

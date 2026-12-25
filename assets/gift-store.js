@@ -15,7 +15,7 @@ export function createStore({ preview = false, onChange = () => {} } = {}) {
   const data = { items: [], pledges: [], board: { title: '', current_item_id: null }, waiting: 0, online: true };
 
   const demo = () => read(DEMO_KEY, {
-    items: [{ id: 'i1', name: 'Tiền', unit: '$', position: 1 }, { id: 'i2', name: 'Cam', unit: 'thùng', position: 2 }],
+    items: [{ id: 'i1', name: 'Tiền', unit: '$', position: 1, kind: 'people', value: '' }, { id: 'i2', name: 'Cam', unit: 'thùng', position: 2 }],
     pledges: [], board: { title: 'Đăng ký phát quà', current_item_id: 'i1' }
   });
   const writeDemo = change => { const state = demo(); change(state); localStorage.setItem(DEMO_KEY, JSON.stringify(state)); };
