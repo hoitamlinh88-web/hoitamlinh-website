@@ -1,8 +1,8 @@
 import { requireRole, signOut } from './auth.js';
 import { supabase } from './supabase-client.js';
-import { findMembers, sureMember } from './gift-names.js?v=20261224d';
-import { createStore, totalsOf } from './gift-store.js?v=20261224d';
-import { parseSpeech, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261224d';
+import { findMembers, sureMember } from './gift-names.js?v=20261224e';
+import { createStore, totalsOf } from './gift-store.js?v=20261224e';
+import { parseSpeech, itemLabel, pledgeText } from './gift-parser.js?v=20261224e';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -80,7 +80,7 @@ const store = createStore({ preview: access.preview, onChange: render });
 const data = store.data;
 const itemById = id => data.items.find(item => item.id === id) || null;
 const currentItem = () => itemById(data.board.current_item_id) || data.items[0] || null;
-const totalText = rows => totalsOf(rows).map(([unit, amount]) => formatAmount(amount, unit)).join(' + ') || '0';
+const totalText = (item, rows) => totalsOf(rows).map(([unit, amount]) => pledgeText(item, amount, unit)).join(' + ') || '0';
 
 // Rebuilding a table while someone types in it would lose their text.
 const editing = body => body.contains(document.activeElement) && document.activeElement.matches('input,select');
@@ -92,7 +92,7 @@ function render() {
   setHtml($('#gift-items'), data.items.map(item => `<tr data-id="${item.id}">
     <td><input name="name" maxlength="60" value="${escapeHtml(item.name)}" aria-label="Tên mục"></td>
     <td class="unit"><input name="unit" maxlength="30" value="${escapeHtml(item.unit)}" aria-label="Đơn vị"></td>
-    <td class="gift-total">${escapeHtml(totalText(data.pledges.filter(row => row.item_id === item.id)))}</td>
+    <td class="gift-total">${escapeHtml(totalText(item, data.pledges.filter(row => row.item_id === item.id)))}</td>
     <td><button type="button" class="gift-delete" aria-label="Xóa mục ${escapeHtml(item.name)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="4">Chưa có mục nào. Thêm mục đầu tiên ở dưới.</td></tr>');
   setHtml($('#gift-list'), data.pledges.map(row => `<tr data-id="${row.id}">
     <td><input name="person_name" maxlength="120" value="${escapeHtml(row.person_name)}" aria-label="Tên"></td>
@@ -201,7 +201,7 @@ function hear(alternatives) {
   carryAt = Date.now();
 
   const said = [];
-  let which = null;
+  let which = null, unsure = null;
   events.forEach(event => {
     if (event.type === 'item') {
       said.push(`Qua mục ${itemLabel(event.item)}`);
@@ -213,6 +213,8 @@ function hear(alternatives) {
       attempt(() => store.addPledge({ ...event, member }));
       askingId = data.pledges[0]?.id;
       renderAsk();
+    } else if (event.type === 'unsure') {
+      unsure = event;
     } else if (event.type === 'which') {
       which = event.items;
     } else if (data.pledges[0]) {
@@ -221,7 +223,8 @@ function hear(alternatives) {
       attempt(() => store.removePledge(last.id));
     }
   });
-  if (which) showResult([...said, `Chưa rõ mục nào, đọc lại cho đủ: ${which.map(itemLabel).join(' hay ')}`].join(' · '), true);
+  if (unsure) showResult([...said, `Chưa ghi ${unsure.name} ${unsure.amount}: đang ở mục ${itemLabel(unsure.item)}. Đọc “${unsure.name} ${unsure.amount} bao”, hoặc qua mục khác`].join(' · '), true);
+  else if (which) showResult([...said, `Chưa rõ mục nào, đọc lại cho đủ: ${which.map(itemLabel).join(' hay ')}`].join(' · '), true);
   else if (said.length) showResult(said.join(' · '), false);
   else if (rest.length) showResult(`Nghe tên “${rest.join(' ')}”, đang chờ số.`, true);
   else if (unclear) showResult('Chưa ghi: cần đọc cả tên và số.', true);

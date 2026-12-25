@@ -1,11 +1,11 @@
 import { requireRole } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261224d';
-import { formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261224d';
+import { createStore, totalsOf } from './gift-store.js?v=20261224e';
+import { itemLabel, pledgeText } from './gift-parser.js?v=20261224e';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
 const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
-const totalText = rows => totalsOf(rows).map(([unit, amount]) => formatAmount(amount, unit)).join(' + ') || '0';
+const totalText = (item, rows) => totalsOf(rows).map(([unit, amount]) => pledgeText(item, amount, unit)).join(' + ') || '0';
 let shownKey = '', shownItem, drawn = '';
 let before = new Set();  // lines that were already there when this item was opened
 
@@ -29,7 +29,7 @@ function render(data) {
   $('#latest-name').textContent = fresh ? fresh.person_name : itemLabel(current);
   $('#latest-name').classList.toggle('is-long', $('#latest-name').textContent.length > 14);
   $('#latest-amount').textContent = amount;
-  $('#latest-amount').classList.toggle('is-long', amount.length > 12);
+  $('#latest-amount').classList.toggle('is-long', amount.length > 9);
   if (key !== shownKey) {
     $('#latest').classList.remove('is-new');
     void $('#latest').offsetWidth;
@@ -51,7 +51,7 @@ function render(data) {
   $('#totals').replaceChildren(...listed.map(item => {
     const box = element('div', itemLabel(item));
     box.classList.toggle('is-current', item === current);
-    box.append(element('b', totalText(data.pledges.filter(row => row.item_id === item.id))));
+    box.append(element('b', totalText(item, data.pledges.filter(row => row.item_id === item.id))));
     return box;
   }));
 }

@@ -2,6 +2,8 @@
 // gift board: { type:'item', item } | { type:'pledge', name, amount, unit, item } | { type:'undo' }.
 // Pure functions, no page or database access.
 
+import { NAME_WORDS, CHATTER } from './gift-name-words.js?v=20261224e';
+
 const TONES = /[\u0300\u0301\u0303\u0309\u0323]/g;
 // "hòa" and "hoà" must match, so the tone mark is moved to the end of the word.
 export const wordKey = word => {
@@ -25,7 +27,7 @@ const UNITS = phrases(['thùng', 'bao', 'ký', 'kí', 'kg', 'kí lô', 'ký lô'
 const HONORIFICS = setOf('anh chị em cô chú bác cậu dì ông bà thầy sư bạn cháu con mợ thím dượng');
 const CUES = setOf('qua tới đến sang mục hàng phần món');
 const LEAD_FILLER = phrases(['xin cảm ơn', 'cảm ơn', 'cám ơn', 'bây giờ', 'tiếp theo', 'kế tiếp', 'tiếp tục', 'xin mời', 'hôm nay', 'giờ', 'rồi', 'dạ', 'vâng', 'à', 'ờ', 'ừ', 'mình', 'chúng ta', 'có', 'và', 'thì', 'là', 'mời', 'nói', 'về', 'còn', 'nha', 'nhé', 'xong', 'tiếp', 'ok', 'okay', 'của', 'thêm']);
-const TAIL_FILLER = phrases(['ủng hộ', 'đăng ký', 'đăng kí', 'xin', 'cho', 'tặng', 'góp', 'đóng', 'đóng góp', 'cúng dường', 'là', 'được', 'nhận', 'lấy', 'thì', 'có', 'với', 'hứa', 'xin ủng hộ', 'xin đăng ký', 'số tiền', 'thêm']);
+const TAIL_FILLER = phrases(['ủng hộ', 'đăng ký', 'đăng kí', 'xin', 'cho', 'tặng', 'góp', 'đóng', 'đóng góp', 'quyên góp', 'cúng dường', 'là', 'được', 'nhận', 'lấy', 'thì', 'có', 'với', 'hứa', 'xin ủng hộ', 'xin đăng ký', 'số tiền', 'thêm']);
 const UNDO = new Set(['xóa', 'xoá', 'xóa dòng cuối', 'xóa dòng vừa rồi', 'xóa người vừa rồi', 'hủy', 'hủy dòng cuối', 'sai rồi', 'sai rồi xóa'].map(text => keysOf(text).join(' ')));
 const MAX_NAME_WORDS = 6;
 
@@ -133,6 +135,36 @@ function cleanName(words) {
   return name;
 }
 
+const NAMES = new Set(NAME_WORDS.map(wordKey));
+const NOT_NAMES = new Set(CHATTER.map(wordKey));
+const NOT_NAME_PHRASES = phrases(['quý vị', 'đăng ký', 'đăng kí', 'quyên góp', 'gia đình', 'hoan hô', 'cô bác', 'phẩm vật', 'thành viên', 'hội viên']);
+const BIRTH_ORDER = setOf('hai ba tư năm sáu bảy bẩy tám chín mười út cả');
+const SYLLABLE = /^(ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdđghklmnpqrstvx])?[aeiouy]{1,3}(ch|ng|nh|[cmnpt])?$/;
+
+// Keeps only the family and given names that stand just before the number:
+// "cảm ơn anh Hải nha" → "Hải". "Cô Bảy" keeps its title, "Bảy" alone would read as a number.
+function onlyName(words, isKnown) {
+  const keys = words.map(wordKey);
+  for (let at = 0; at < keys.length; at += 1) {
+    const phrase = matchAny(keys, at, NOT_NAME_PHRASES);
+    if (phrase) keys.fill('và', at, at + phrase.length);   // any word that is never a name
+  }
+  const isName = at => (NAMES.has(keys[at]) && !(NOT_NAMES.has(keys[at]) && !isKnown(words[at])))
+    || (!NOT_NAMES.has(keys[at]) && !HONORIFICS.has(keys[at]) && (isKnown(words[at]) || !SYLLABLE.test(noAccent(keys[at]))));
+  let end = words.length;
+  // "Lan Anh" ends in a name, "Hải anh" does not happen; every other title or filler at the end goes.
+  while (end > 0 && NOT_NAMES.has(keys[end - 1]) && !BIRTH_ORDER.has(keys[end - 1])) end -= 1;
+  if (!end) return [];
+  let start = end - 1;
+  while (start > 0 && isName(start - 1)) start -= 1;
+  // A leading "anh" is the title: "anh Hải", but "Nguyễn Anh Tuấn" and "Lan Anh" are names.
+  while (start < end - 1 && HONORIFICS.has(keys[start])) start += 1;
+  const name = words.slice(start, end);
+  if (name.length === 1 && BIRTH_ORDER.has(keys[start]) && start > 0 && HONORIFICS.has(keys[start - 1])) return words.slice(start - 1, end);
+  if (name.length === 1 && HONORIFICS.has(keys[start]) && !isKnown(name[0])) return [];
+  return name;
+}
+
 const isFillerOnly = words => {
   const keys = words.map(wordKey);
   for (let i = 0; i < keys.length;) {
@@ -195,10 +227,12 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
     const money = matchAny(keys, at + number[1], CURRENCY)?.length || 0;
     return money || number[1] > 1 || numeral(words[at]) !== null ? { item, length: number[1] + money } : null;
   };
-  // In the red envelope part a bare number is usually the value ("Hải 100"); small other numbers,
-  // or a number with "bao", count envelopes ("Hải 3", "Hải 10 bao", "Hải 10 bao 5 đô").
+  // While one envelope is open every line stays there. A bare number is the money, so with $5 open
+  // "Linh 50" and "Linh 10 bao" are both ten envelopes; "Linh 3" can only be three envelopes.
+  // Another value has to be named: "Linh 10 bao 20 đô". amount in the result counts envelopes.
   function readEnvelopes(amount, at) {
-    let next = at, counted = false, item = null;
+    let next = at, counted = false;
+    const open = envelopes.includes(active) ? active : null;
     const money = matchAny(keys, next, CURRENCY)?.length || 0;
     next += money;
     if (!money && ENVELOPE_UNITS.has(keys[next])) { counted = true; next += 1; }
@@ -206,15 +240,13 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
     if (word && !money) { counted = true; next += word; }
     if (counted) {
       const value = valueAt(next);
-      if (value) { item = value.item; next += value.length; }
-      else item = envelopes.includes(active) ? active : null;
-      return { item, amount, next };
+      return value ? { item: value.item, amount, next: next + value.length } : { item: open, amount, next };
     }
-    item = envelopes.find(entry => envelopeValue(entry) === amount);
-    if (item) return { item, amount: 1, next };
-    if (!money && amount <= 20 && envelopes.includes(active)) return { item: active, amount, next };
-    item = envelopes.find(entry => amount % envelopeValue(entry) === 0);   // $200 is two envelopes of $100
-    return { item, amount: item ? amount / envelopeValue(item) : amount, next };
+    const item = open || envelopes.find(entry => amount % envelopeValue(entry) === 0);
+    // "Minh 20" with $100 open: twenty dollars or twenty envelopes? Ask instead of showing $2,000.
+    if (open && amount % envelopeValue(open) && !money && (amount > 20 || envelopes.some(entry => envelopeValue(entry) === amount))) return { item: null, unsure: open, amount, next };
+    if (item && amount % envelopeValue(item) === 0) return { item, amount: amount / envelopeValue(item), next };
+    return { item: money ? null : open, amount, next };
   }
 
   const events = [];
@@ -260,10 +292,6 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
         name = cleanName(name.slice(0, -said.keys.length));
         if (said.item !== active) switchTo(said.item);
       }
-      if (name.length > 4 && !isKnown(name.join(' '))) {
-        const at = name.findIndex((_, index) => index > 0 && isKnown(name.slice(index).join(' ')));
-        if (at > 0) name = name.slice(HONORIFICS.has(wordKey(name[at - 1])) ? at - 1 : at);
-      }
       // Speech recognition writes "Hải" as the number "hai" when it stands alone.
       if (name.length === 1 && wordKey(name[0]) === 'hai') name = ['Hải'];
       let [amount, length] = number;
@@ -287,7 +315,9 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
         const read = readEnvelopes(amount, i);
         i = read.next;
         buffer = [];
-        if (!read.item || !Number.isInteger(read.amount) || read.amount < 1 || onlyHonorifics(name) || isFillerOnly(name) || name.length > MAX_NAME_WORDS) { unclear = true; continue; }
+        name = onlyName(name, isKnown);
+        if (read.unsure) { events.push({ type: 'unsure', item: read.unsure, amount, name: titleCase(name) }); continue; }
+        if (!read.item || !Number.isInteger(read.amount) || read.amount < 1 || !name.length || name.length > MAX_NAME_WORDS) { unclear = true; continue; }
         if (read.item !== active) switchTo(read.item);
         events.push({ type: 'pledge', name: titleCase(name), amount: read.amount, unit: read.item.unit || 'bao', item: read.item });
         continue;
@@ -327,7 +357,8 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
           }
         }
       }
-      if (onlyHonorifics(name) || isFillerOnly(name) || name.length > MAX_NAME_WORDS || !(amount > 0) || !pledgeItem) unclear = true;
+      name = onlyName(name, isKnown);
+      if (!name.length || name.length > MAX_NAME_WORDS || !(amount > 0) || !pledgeItem) unclear = true;
       else events.push({ type: 'pledge', name: titleCase(name), amount, unit: unit || pledgeItem.unit || '', item: pledgeItem });
       buffer = [];
       continue;
@@ -351,5 +382,10 @@ export const formatAmount = (amount, unit) => {
   return unit ? `${number} ${unit}` : number;
 };
 
-// One envelope of $100 is shown the way it is read: "$100".
-export const pledgeText = (item, amount, unit) => (envelopeValue(item) && Number(amount) === 1 ? `$${envelopeValue(item)}` : formatAmount(amount, unit));
+// Red envelopes are stored as a count and shown with the money they make: 10 of $5 → "$50 (10 bao)".
+export function pledgeText(item, amount, unit) {
+  const value = envelopeValue(item);
+  if (!value || unit !== (item.unit || 'bao')) return formatAmount(amount, unit);
+  const money = formatAmount(amount * value, '$');
+  return Number(amount) === 1 ? money : `${money} (${formatAmount(amount, unit)})`;
+}
