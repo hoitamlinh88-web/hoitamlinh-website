@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Phát quà - Hội Tâm Linh</title>
-  <link rel="stylesheet" href="assets/site.css?v=20261224a">
+  <link rel="stylesheet" href="assets/site.css?v=20261224b">
   <style>
     .gift-listen{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center;padding:20px}
     .gift-mic{width:148px;height:148px;border:0;border-radius:50%;background:#216358;color:#fff;font:inherit;font-size:17px;font-weight:700;line-height:1.3;cursor:pointer}
@@ -23,19 +23,28 @@
     .gift-type{display:flex;gap:8px;margin-top:12px}.gift-type input{flex:1;min-width:0;height:44px;padding:6px 12px;border:1px solid #cbd2ce;border-radius:8px;font:inherit}
     .gift-hint{margin:0;padding:0 20px 18px;color:#5d6862;font-size:14px;line-height:1.6}
     .gift-waiting{margin:0 0 16px;padding:12px 16px;border-radius:8px;background:#fff3dc;color:#7a5512;font-weight:700}
-    .gift-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:24px;align-items:start}
+    .gift-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr);gap:20px;align-items:start}
     .gift-grid .admin-table input,.gift-grid .admin-table select{width:100%;min-width:0;height:38px;padding:4px 8px;border:1px solid transparent;border-radius:6px;background:transparent;font:inherit}
     .gift-grid .admin-table input:hover,.gift-grid .admin-table select:hover{border-color:#cbd2ce}
     .gift-grid .admin-table input:focus,.gift-grid .admin-table select:focus{border-color:#216358;background:#fff;outline:0}
     .gift-grid .admin-table td{padding:6px 8px}.gift-grid .admin-table th{padding:10px 8px}
     .gift-grid .gift-total{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
-    .gift-grid .num{width:96px}.gift-grid .unit{width:96px}
+    .gift-grid .num{width:78px}.gift-grid .unit{width:84px}
     .gift-delete{border:0;background:transparent;color:#9b352f;font:inherit;font-weight:700;cursor:pointer;padding:8px}
     .gift-form{display:grid;grid-template-columns:1.4fr 1fr auto;gap:8px;padding:14px 16px}
     .gift-form input,.gift-title input{width:100%;min-width:0;height:42px;padding:6px 10px;border:1px solid #cbd2ce;border-radius:8px;font:inherit}
     .gift-title{display:grid;gap:6px;padding:14px 16px;border-top:1px solid #e1e5e2;font-size:14px;font-weight:700}
+    .gift-who{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+    .gift-who[hidden]{display:none}
+    .gift-pick{min-height:34px;padding:3px 12px;border:1px solid #e0a43a;border-radius:18px;background:#fffaf0;color:#6b4708;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+    .gift-pick:hover{background:#fbe9c6}
+    #gift-ask{margin-top:10px;padding:10px 12px;border-radius:10px;background:#fff3dc}
+    #gift-ask .gift-pick{min-height:42px;padding:6px 16px;font-size:16px;background:#fff}
+    #gift-ask strong{margin-right:4px}
+    #gift-list .member{min-width:180px}#gift-list select{min-width:96px}.gift-grid .panel-heading .gift-tools{flex:none}
+    #gift-list input[name=member]::placeholder{color:#8b948f}
     .gift-tools{display:flex;gap:8px;flex-wrap:wrap}
-    @media(max-width:1100px){.gift-grid{grid-template-columns:1fr}}
+    @media(max-width:1400px){.gift-grid{grid-template-columns:1fr}}
     @media(max-width:560px){.gift-listen{grid-template-columns:1fr;justify-items:center}.gift-listen>div{width:100%}.gift-grid .num,.gift-grid .unit{width:68px}}
   </style>
 </head>
@@ -79,13 +88,14 @@
             <div class="gift-chips" id="gift-chips" role="group" aria-label="Mục đang đọc"></div>
             <p class="gift-heard" id="gift-heard">Bấm nút micro rồi đọc tên.</p>
             <p class="gift-result" id="gift-result" role="status"></p>
+            <div class="gift-who" id="gift-ask" hidden></div>
             <form class="gift-type" id="gift-type">
               <input id="gift-text" autocomplete="off" aria-label="Gõ thay cho đọc" placeholder="Hoặc gõ: Hải 1 thùng">
               <button class="button" type="submit">Ghi</button>
             </form>
           </div>
         </div>
-        <p class="gift-hint">Đọc tên trước, số sau: “Hải 100”, “Hải 1 thùng”. Muốn qua mục khác thì đọc tên mục: “tới cam”. Đọc nhầm thì nói “xóa” để bỏ dòng vừa ghi.</p>
+        <p class="gift-hint">Đọc tên trước, số sau: “Hải 100”, “Hải 1 thùng”. Chỉ cần đọc tên, hệ thống tự tìm trong danh sách Hội viên; trùng tên thì bấm chọn đúng người. Muốn qua mục khác thì đọc tên mục: “tới cam”. Đọc nhầm thì nói “xóa” để bỏ dòng vừa ghi.</p>
       </section>
 
       <div class="gift-grid">
@@ -105,19 +115,20 @@
 
         <section class="admin-panel" aria-labelledby="gift-list-title">
           <div class="panel-heading">
-            <div><h2 id="gift-list-title">Danh sách đăng ký <span id="gift-count"></span></h2><p>Bấm vào ô để sửa tên hoặc số.</p></div>
+            <div><h2 id="gift-list-title">Danh sách đăng ký <span id="gift-count"></span></h2><p>Cột Tên hiện trên màn hình live. Cột Hội viên chỉ thấy ở đây.</p></div>
             <div class="gift-tools"><button class="button" id="gift-export" type="button">Tải Excel (CSV)</button><button class="button" id="gift-clear" type="button">Xóa hết</button></div>
           </div>
           <div class="table-wrap"><table class="admin-table">
-            <thead><tr><th>Tên</th><th>Số</th><th>Đơn vị</th><th>Mục</th><th></th></tr></thead>
+            <thead><tr><th>Tên</th><th>Hội viên</th><th>Số</th><th>Đơn vị</th><th>Mục</th><th></th></tr></thead>
             <tbody id="gift-list"></tbody>
           </table></div>
+          <datalist id="gift-members"></datalist>
         </section>
       </div>
       <div class="editor-notice" id="gift-notice" role="status" hidden></div>
     </main>
   </div>
-  <script type="module" src="assets/gift-admin.js?v=20261224a"></script>
+  <script type="module" src="assets/gift-admin.js?v=20261224b"></script>
   <script type="module" src="assets/signup-badge.js?v=20261219a"></script>
 </body>
 </html>
