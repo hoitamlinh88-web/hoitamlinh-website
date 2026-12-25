@@ -7,39 +7,38 @@
   <title>Phân Chia Công Đức - Hội Tâm Linh</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Noto+Serif+Display:wght@700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&display=swap">
   <style>
-    :root{--maroon:#5b1420;--deep:#430d17;--cream:#fff8e8;--line:#ead9b8;--ink:#3a1a16;--gold:#f6c64f;--red:#b3202c;--row:min(2.75vh,1.75vw)}
+    :root{--maroon:#6d0d1a;--deep:#4b0711;--cream:#fffaf4;--line:#f1e3da;--ink:#2e1210;--gold:#ffc647;--red:#c9202c;--row:min(2.75vh,1.75vw)}
     *{box-sizing:border-box}
     html,body{height:100%;margin:0}
-    body{display:grid;grid-template-rows:auto auto auto minmax(0,1fr);gap:1.1vh;padding:1vh 1.6vw 1.2vh;overflow:hidden;background:var(--maroon) url(assets/tet-van-may.svg?v=20261225b) center top/80px 40px;color:var(--cream);font-family:"Be Vietnam Pro",system-ui,sans-serif;font-weight:500}
-    /* Tết 2027: a flowering branch in each top corner, over the panels but under the words */
-    .branch{position:fixed;z-index:1;top:0;left:0;width:min(27vw,46vh);aspect-ratio:7/5;background:url(assets/tet-canh-hoa.svg?v=20261225b) left top/contain no-repeat;pointer-events:none}
-    .branch+.branch{left:auto;right:0;transform:scaleX(-1)}
+    body{display:grid;grid-template-rows:auto auto auto minmax(0,1fr);gap:1.1vh;padding:1vh 1.6vw 1.2vh;overflow:hidden;background:radial-gradient(120% 90% at 50% 0,#a31626 0,#7a0e1c 45%,#4b0711 100%);color:var(--cream);font-family:"Be Vietnam Pro",system-ui,sans-serif;font-weight:500}
+    /* Tết 2027: a flowering branch in each top corner, behind the panels and the words */
+    .branch{position:fixed;z-index:0;top:0;left:0;width:min(31vw,56vh);aspect-ratio:30/23;background:url(assets/tet-hoa-mai.svg?v=20261225c) left top/contain no-repeat;pointer-events:none}
+    .branch+.branch{left:auto;right:0;width:min(24vw,43vh);transform:scaleX(-1)}
     header{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;gap:1.2vw}
-    header img{width:6.8vh;height:6.8vh;object-fit:contain}
-    h1{margin:0;color:var(--gold);font-family:"Noto Serif Display","Times New Roman",serif;font-size:min(6vh,4.4vw);font-weight:700;line-height:1.15;text-align:center}
+    header img{width:6vh;height:6vh;object-fit:contain}
+    h1{margin:0;color:var(--cream);font-size:min(4.6vh,3.4vw);font-weight:800;line-height:1.2;letter-spacing:-.015em;text-align:center}
     #fullscreen{position:absolute;right:0;padding:8px 16px;border:1px solid rgba(255,248,232,.45);border-radius:22px;background:var(--deep);color:var(--cream);font:inherit;font-size:15px;cursor:pointer;transition:opacity .3s}
     .is-idle #fullscreen:not(:focus-visible){opacity:0}
     :fullscreen #fullscreen{visibility:hidden}
 
-    .latest{display:flex;align-items:center;justify-content:center;flex-wrap:nowrap;gap:2vw;height:10.4vh;padding:0 2vw;border-radius:1.4vh;background:var(--deep);white-space:nowrap;overflow:hidden}
-    .latest>*{position:relative;z-index:2;text-shadow:0 0 .12em var(--deep),0 0 .12em var(--deep),0 0 .2em var(--deep)}
-    .latest-item{font-size:min(3.8vh,2.5vw);font-weight:600;color:#e9cfa0}
+    .latest{display:flex;align-items:center;justify-content:center;flex-wrap:nowrap;gap:2vw;height:10.4vh;padding:0 2vw;white-space:nowrap;overflow:hidden}
+    .latest>*{position:relative;z-index:2;text-shadow:0 .03em .25em rgba(60,4,14,.75)}
+    .latest-item{font-size:min(3.8vh,2.5vw);font-weight:600;color:#ffd9c2}
     .latest-name{font-size:min(8.4vh,5.2vw);font-weight:800;line-height:1.2}
     .latest-amount{font-size:min(8.4vh,5.2vw);font-weight:800;line-height:1.2;color:var(--gold);font-variant-numeric:tabular-nums}
     .latest.is-long .latest-name,.latest.is-long .latest-amount{font-size:min(5.6vh,3.3vw)}
     .latest.is-new>*{animation:arrive .5s cubic-bezier(.2,1.2,.4,1)}
     @keyframes arrive{from{opacity:0;transform:scale(.88)}}
 
-    .facts{position:relative;z-index:2;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-radius:1.2vh;background:var(--cream);color:var(--ink);overflow:hidden}
-    .fact{display:flex;align-items:baseline;justify-content:center;gap:1vw;padding:.25vh 1.1vw;font-size:calc(var(--row)*1.1);font-weight:700;line-height:1.3;white-space:nowrap}
-    .fact+.fact{border-left:1px solid var(--line)}
+    .facts{position:relative;z-index:2;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1.2vw}
+    .fact{border-radius:1.6vh;background:var(--cream);color:var(--ink);display:flex;align-items:baseline;justify-content:center;gap:1vw;padding:.25vh 1.1vw;font-size:calc(var(--row)*1.1);font-weight:700;line-height:1.3;white-space:nowrap}
     .fact b{color:var(--red);font-size:1.25em;font-weight:800;font-variant-numeric:tabular-nums}
     .fact.is-current{background:var(--gold)}.fact.is-current b{color:#8e0f1c}
 
     .board{position:relative;z-index:2;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1.2vw;min-height:0}
-    .column{display:flex;flex-direction:column;min-height:0;border-radius:1.2vh;background:var(--cream);color:var(--ink);overflow:hidden}
+    .column{display:flex;flex-direction:column;min-height:0;border-radius:1.6vh;background:var(--cream);color:var(--ink);overflow:hidden}
     .row{flex:1 0 auto;min-height:0;display:grid;grid-template-columns:29% minmax(0,1fr) auto;align-items:center;gap:0 1vw;padding:.15vh 1.1vw;border-top:1px solid var(--line);font-size:var(--row);line-height:1.2;overflow:hidden}
     .row:first-child{border-top:0}
     .row-item{min-width:0;font-weight:700;white-space:nowrap}
@@ -70,7 +69,7 @@
       :root{--row:min(2vh,3.4vw)}
       h1{font-size:5.6vw}header img{width:11vw;height:11vw}#fullscreen{padding:6px 10px;font-size:12px}
       .latest{height:7vh}.latest-item{font-size:3.4vw}.latest-name,.latest-amount{font-size:7vw}.latest.is-long .latest-name,.latest.is-long .latest-amount{font-size:4.4vw}
-      .board{grid-auto-flow:row;grid-auto-columns:auto;grid-auto-rows:minmax(0,1fr);gap:0}.branch{width:34vw}.column{border-radius:0}.column+.column{border-top:1px solid var(--line)}
+      .board{grid-auto-flow:row;grid-auto-columns:auto;grid-auto-rows:minmax(0,1fr);gap:0}.branch,.branch+.branch{width:34vw}.column{border-radius:0}.column+.column{border-top:1px solid var(--line)}
     }
     @media(prefers-reduced-motion:reduce){.latest.is-new>*,.is-lit{animation:none}}
   </style>
@@ -90,6 +89,6 @@
   <section class="facts" id="facts" hidden></section>
   <main class="board" id="board"></main>
   <p id="offline" hidden>Đang nối lại…</p>
-  <script type="module" src="assets/gift-live.js?v=20261225b"></script>
+  <script type="module" src="assets/gift-live.js?v=20261225c"></script>
 </body>
 </html>
