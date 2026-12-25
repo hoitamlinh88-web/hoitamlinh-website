@@ -1,7 +1,7 @@
 // The screen for the room: every item is a row with the people who gave it, and the row being read lights up.
 import { requireRole } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261225b';
-import { envelopeValue, isFact, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261225b';
+import { createStore, totalsOf } from './gift-store.js?v=20261225c';
+import { envelopeValue, isFact, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261225c';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);

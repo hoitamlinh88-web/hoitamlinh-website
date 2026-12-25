@@ -2,7 +2,7 @@
 // gift board: { type:'item', item } | { type:'pledge', name, amount, unit, item } | { type:'undo' }.
 // Pure functions, no page or database access.
 
-import { NAME_WORDS, CHATTER } from './gift-name-words.js?v=20261225b';
+import { NAME_WORDS, CHATTER } from './gift-name-words.js?v=20261225c';
 
 const TONES = /[\u0300\u0301\u0303\u0309\u0323]/g;
 // "hòa" and "hoà" must match, so the tone mark is moved to the end of the word.
