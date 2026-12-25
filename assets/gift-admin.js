@@ -1,8 +1,8 @@
 import { requireRole, signOut } from './auth.js';
 import { supabase } from './supabase-client.js';
-import { findMembers, sureMember } from './gift-names.js?v=20261224b';
-import { createStore, totalsOf } from './gift-store.js?v=20261224b';
-import { parseSpeech, formatAmount } from './gift-parser.js?v=20261224b';
+import { findMembers, sureMember } from './gift-names.js?v=20261224c';
+import { createStore, totalsOf } from './gift-store.js?v=20261224c';
+import { parseSpeech, formatAmount, itemLabel } from './gift-parser.js?v=20261224c';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -88,7 +88,7 @@ const setHtml = (body, html) => { if (!editing(body) && body.dataset.html !== ht
 
 function render() {
   const current = currentItem();
-  setHtml($('#gift-chips'), data.items.map(item => `<button type="button" class="gift-chip${item === current ? ' is-current' : ''}" data-item="${item.id}" aria-pressed="${item === current}">${escapeHtml(item.name)}</button>`).join(''));
+  setHtml($('#gift-chips'), data.items.map(item => `<button type="button" class="gift-chip${item === current ? ' is-current' : ''}" data-item="${item.id}" aria-pressed="${item === current}">${escapeHtml(itemLabel(item))}</button>`).join(''));
   setHtml($('#gift-items'), data.items.map(item => `<tr data-id="${item.id}">
     <td><input name="name" maxlength="60" value="${escapeHtml(item.name)}" aria-label="Tên mục"></td>
     <td class="unit"><input name="unit" maxlength="30" value="${escapeHtml(item.unit)}" aria-label="Đơn vị"></td>
@@ -99,7 +99,7 @@ function render() {
     <td class="member">${memberCell(row)}</td>
     <td class="num"><input name="amount" inputmode="decimal" value="${Number(row.amount)}" aria-label="Số"></td>
     <td class="unit"><input name="unit" maxlength="30" value="${escapeHtml(row.unit)}" aria-label="Đơn vị"></td>
-    <td><select name="item_id" aria-label="Mục">${data.items.map(item => `<option value="${item.id}"${item.id === row.item_id ? ' selected' : ''}>${escapeHtml(item.name)}</option>`).join('')}</select></td>
+    <td><select name="item_id" aria-label="Mục">${data.items.map(item => `<option value="${item.id}"${item.id === row.item_id ? ' selected' : ''}>${escapeHtml(itemLabel(item))}</option>`).join('')}</select></td>
     <td><button type="button" class="gift-delete" aria-label="Xóa ${escapeHtml(row.person_name)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="6">Chưa có ai. Bấm micro và đọc tên đầu tiên.</td></tr>');
   renderAsk();
   $('#gift-count').textContent = data.pledges.length ? `(${data.pledges.length})` : '';
@@ -170,7 +170,7 @@ $('#gift-clear').addEventListener('click', () => {
 $('#gift-export').addEventListener('click', () => {
   // A leading = + - @ would run as a formula in Excel.
   const cell = value => `"${String(value ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const lines = [['Mục', 'Tên', 'Hội viên', 'Số', 'Đơn vị', 'Lúc'], ...[...data.pledges].reverse().map(row => [itemById(row.item_id)?.name, row.person_name, memberById(row.member_id)?.full_name, Number(row.amount), row.unit, new Date(row.created_at).toLocaleString('vi-VN', { timeZone: 'America/Los_Angeles' })])];
+  const lines = [['Mục', 'Tên', 'Hội viên', 'Số', 'Đơn vị', 'Lúc'], ...[...data.pledges].reverse().map(row => [itemLabel(itemById(row.item_id)), row.person_name, memberById(row.member_id)?.full_name, Number(row.amount), row.unit, new Date(row.created_at).toLocaleString('vi-VN', { timeZone: 'America/Los_Angeles' })])];
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(line => line.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
   link.download = 'phat-qua.csv';
@@ -201,24 +201,28 @@ function hear(alternatives) {
   carryAt = Date.now();
 
   const said = [];
+  let which = null;
   events.forEach(event => {
     if (event.type === 'item') {
-      said.push(`Qua mục ${event.item.name}`);
+      said.push(`Qua mục ${itemLabel(event.item)}`);
       attempt(() => store.updateBoard({ current_item_id: event.item.id }));
     } else if (event.type === 'pledge') {
       const member = sureMember(event.name, members);
       const isMember = member || isKnown(event.name);
-      said.push(`Đã ghi: ${event.name} ${formatAmount(event.amount, event.unit)} (${event.item.name})${member ? `, hội viên ${labelOf(member)}` : isMember ? '' : ', không có trong danh sách hội viên'}`);
+      said.push(`Đã ghi: ${event.name} ${formatAmount(event.amount, event.unit)} (${itemLabel(event.item)})${member ? `, hội viên ${labelOf(member)}` : isMember ? '' : ', không có trong danh sách hội viên'}`);
       attempt(() => store.addPledge({ ...event, member }));
       askingId = data.pledges[0]?.id;
       renderAsk();
+    } else if (event.type === 'which') {
+      which = event.items;
     } else if (data.pledges[0]) {
       const last = data.pledges[0];
       said.push(`Đã xóa: ${last.person_name} ${formatAmount(last.amount, last.unit)}`);
       attempt(() => store.removePledge(last.id));
     }
   });
-  if (said.length) showResult(said.join(' · '), false);
+  if (which) showResult([...said, `Chưa rõ mục nào, đọc lại cho đủ: ${which.map(itemLabel).join(' hay ')}`].join(' · '), true);
+  else if (said.length) showResult(said.join(' · '), false);
   else if (rest.length) showResult(`Nghe tên “${rest.join(' ')}”, đang chờ số.`, true);
   else if (unclear) showResult('Chưa ghi: cần đọc cả tên và số.', true);
   else showResult('');

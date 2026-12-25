@@ -21,7 +21,7 @@ const ODD = setOf('linh lẻ');
 const SCALES = new Map([['nghìn', 1e3], ['ngàn', 1e3], ['triệu', 1e6], ['tỷ', 1e9], ['tỉ', 1e9]].map(([w, n]) => [wordKey(w), n]));
 
 const CURRENCY = phrases(['đô la', 'đô', 'đô-la', 'usd', '$', 'dollar', 'dollars']);
-const UNITS = phrases(['thùng', 'bao', 'ký', 'kí', 'kg', 'kí lô', 'ký lô', 'hộp', 'phần', 'phần quà', 'chai', 'lon', 'gói', 'túi', 'bịch', 'trái', 'quả', 'cây', 'cái', 'lốc', 'két', 'giỏ', 'ổ', 'bó', 'lít', 'pound', 'lb', 'suất', 'món', 'thẻ', 'vé', 'khay', 'tô', 'dĩa', 'đĩa', 'bình', 'hũ', 'cặp', 'bộ', 'chiếc', 'đồng', 'phong bì', 'case', 'box']);
+const UNITS = phrases(['thùng', 'bao', 'ký', 'kí', 'kg', 'kí lô', 'ký lô', 'hộp', 'phần', 'phần quà', 'chai', 'lon', 'gói', 'túi', 'bịch', 'trái', 'quả', 'cây', 'cái', 'lốc', 'két', 'giỏ', 'ổ', 'bó', 'lít', 'pound', 'lb', 'suất', 'món', 'thẻ', 'vé', 'khay', 'tô', 'dĩa', 'đĩa', 'bình', 'hũ', 'cặp', 'bộ', 'chiếc', 'đồng', 'mâm', 'chậu', 'cành', 'nhánh', 'thỏi', 'con', 'lá', 'bông', 'phong bì', 'case', 'box']);
 const HONORIFICS = setOf('anh chị em cô chú bác cậu dì ông bà thầy sư bạn cháu con mợ thím dượng');
 const CUES = setOf('qua tới đến sang mục hàng phần món');
 const LEAD_FILLER = phrases(['xin cảm ơn', 'cảm ơn', 'cám ơn', 'bây giờ', 'tiếp theo', 'kế tiếp', 'tiếp tục', 'xin mời', 'hôm nay', 'giờ', 'rồi', 'dạ', 'vâng', 'à', 'ờ', 'ừ', 'mình', 'chúng ta', 'có', 'và', 'thì', 'là', 'mời', 'nói', 'về', 'còn', 'nha', 'nhé', 'xong', 'tiếp', 'ok', 'okay', 'của', 'thêm']);
@@ -103,6 +103,9 @@ export function readNumber(keys, at) {
   return used ? [total, used] : null;
 }
 
+// "Khóm / Thơm / Dứa": any of the names can be read, the first one is shown.
+export const itemLabel = item => String(item?.name || '').split('/')[0].trim();
+
 const titleCase = words => words.map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 const onlyHonorifics = words => words.every(word => HONORIFICS.has(wordKey(word)));
 
@@ -149,10 +152,24 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
   }
   const words = [...carry, ...spoken];
   const keys = words.map(wordKey);
-  const targets = items.map(item => ({ item, keys: keysOf(item.name) })).filter(target => target.keys.length).sort((a, b) => b.keys.length - a.keys.length);
+  const targets = items.flatMap(item => item.name.split('/').map(name => ({ item, keys: keysOf(name) }))).filter(target => target.keys.length).sort((a, b) => b.keys.length - a.keys.length);
   const units = [...items.map(item => keysOf(item.unit)).filter(unit => unit.length), ...UNITS].sort((a, b) => b.length - a.length);
+  // Without accents only when the word was heard without any: "dưa" must not become "dừa".
+  const heardAs = (spokenKey, key) => spokenKey === key || (spokenKey === noAccent(spokenKey) && spokenKey === noAccent(key));
   const findItem = (at, loose = false) => targets.find(target => startsWith(keys, at, target.keys))
-    || (loose && targets.find(target => target.keys.every((key, n) => keys[at + n] && noAccent(keys[at + n]) === noAccent(key))));
+    || (loose && targets.find(target => target.keys.every((key, n) => keys[at + n] && heardAs(keys[at + n], key))));
+  // "bánh chưng" when the table has "Bánh chưng lớn" and "Bánh chưng nhỏ".
+  const findPart = at => {
+    let best = null;
+    targets.forEach(target => {
+      let length = 0;
+      while (length < target.keys.length && keys[at + length] === target.keys[length]) length += 1;
+      if (length < 2 || length === target.keys.length || length < (best?.length || 0)) return;
+      if (length > (best?.length || 0)) best = { length, items: [] };
+      if (!best.items.includes(target.item)) best.items.push(target.item);
+    });
+    return best;
+  };
   const unitAt = at => {
     const money = matchAny(keys, at, CURRENCY);
     if (money) return { unit: '$', length: money.length, money: true };
@@ -175,9 +192,25 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
       continue;
     }
 
+    const part = (cued || isFillerOnly(buffer)) && findPart(i);
+    if (part && (cued || !readNumber(keys, i + part.length))) {   // "Hoa Hồng 2 thùng" is a person
+      if (part.items.length === 1) switchTo(part.items[0]);
+      else if (!part.items.includes(active)) events.push({ type: 'which', items: part.items });
+      buffer = [];
+      i += part.length;
+      continue;
+    }
+
     const number = buffer.length ? readNumber(keys, i) : null;
     if (number) {
       let name = cleanName(buffer);
+      // "Hải lì xì 100": the item was said between the name and the number.
+      const said = targets.find(target => (target.keys.length > 1 || target.item === active) && target.keys.length < name.length
+        && startsWith(name.map(wordKey), name.length - target.keys.length, target.keys) && !onlyHonorifics(name.slice(0, -target.keys.length)));
+      if (said) {
+        name = cleanName(name.slice(0, -said.keys.length));
+        if (said.item !== active) switchTo(said.item);
+      }
       if (name.length > 4 && !isKnown(name.join(' '))) {
         const at = name.findIndex((_, index) => index > 0 && isKnown(name.slice(index).join(' ')));
         if (at > 0) name = name.slice(HONORIFICS.has(wordKey(name[at - 1])) ? at - 1 : at);
@@ -185,16 +218,32 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
       // Speech recognition writes "Hải" as the number "hai" when it stands alone.
       if (name.length === 1 && wordKey(name[0]) === 'hai') name = ['Hải'];
       let [amount, length] = number;
-      const after = unitAt(i + length);
+      // "Hải 2 bánh chưng lớn", "Hải 1 mâm xôi": the item itself follows the number. After a sum of
+      // money ("Hải 100 / cam / …") it is a move to the next item instead.
+      const direct = findItem(i + length);
+      const directPart = direct ? null : findPart(i + length);
+      const things = !isCurrency(active?.unit) || amount === 1 || direct?.item === active;
+      const after = direct || directPart ? null : unitAt(i + length);
       const singleWord = length === 1 && (DIGITS.has(keys[i]) || keys[i] === TRAM);
       // "cô Bảy năm mươi", "Văn Ba 100", "Hai Lúa": a lone number word is part of the name unless a unit follows.
       if (onlyHonorifics(name) && numeral(words[i]) === null) { buffer.push(words[i]); i += 1; continue; }
-      if (singleWord && !after) { buffer.push(words[i]); i += 1; continue; }
+      if (singleWord && !after && !direct && !directPart) { buffer.push(words[i]); i += 1; continue; }
 
       i += length;
       let unit = '', pledgeItem = active;
       if (after) { unit = after.unit; i += after.length; }
       if (keys[i] === RUOI) { amount += 0.5; i += 1; }
+      let which = null;
+      if (direct && things) {
+        i += direct.keys.length;
+        if (direct.item !== active) switchTo(direct.item);
+        pledgeItem = direct.item;
+      } else if (directPart) {
+        i += directPart.length;
+        if (directPart.items.length === 1) { if (directPart.items[0] !== active) switchTo(directPart.items[0]); pledgeItem = active; }
+        else if (!directPart.items.includes(active)) which = directPart.items;
+      }
+      if (which) { events.push({ type: 'which', items: which }); buffer = []; continue; }
       if (after?.money) {
         pledgeItem = isCurrency(active?.unit) ? active : items.find(item => isCurrency(item.unit)) || active;
       } else if (after) {
@@ -205,6 +254,15 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
           i += named.keys.length;
           if (named.item !== active) switchTo(named.item);
           pledgeItem = named.item;
+        } else if (!named) {
+          const namedPart = findPart(i);
+          if (namedPart) {
+            i += namedPart.length;
+            const only = namedPart.items.includes(active) ? active : namedPart.items.length === 1 ? namedPart.items[0] : null;
+            if (!only) { events.push({ type: 'which', items: namedPart.items }); buffer = []; continue; }
+            if (only !== active) switchTo(only);
+            pledgeItem = only;
+          }
         }
       }
       if (onlyHonorifics(name) || isFillerOnly(name) || name.length > MAX_NAME_WORDS || !(amount > 0) || !pledgeItem) unclear = true;

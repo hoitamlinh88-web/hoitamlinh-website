@@ -1,6 +1,6 @@
 import { requireRole } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261224b';
-import { formatAmount } from './gift-parser.js?v=20261224b';
+import { createStore, totalsOf } from './gift-store.js?v=20261224c';
+import { formatAmount, itemLabel } from './gift-parser.js?v=20261224c';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -25,8 +25,8 @@ function render(data) {
   const fresh = latest && (latest.item_id === current?.id || !before.has(latest.id)) ? latest : null;
   const amount = fresh ? formatAmount(fresh.amount, fresh.unit) : '';
   const key = fresh ? fresh.id : `item-${current?.id}`;
-  $('#latest-item').textContent = fresh ? data.items.find(item => item.id === fresh.item_id)?.name || '' : 'Bây giờ tới';
-  $('#latest-name').textContent = fresh ? fresh.person_name : current?.name || '';
+  $('#latest-item').textContent = fresh ? itemLabel(data.items.find(item => item.id === fresh.item_id)) : 'Bây giờ tới';
+  $('#latest-name').textContent = fresh ? fresh.person_name : itemLabel(current);
   $('#latest-name').classList.toggle('is-long', $('#latest-name').textContent.length > 14);
   $('#latest-amount').textContent = amount;
   $('#latest-amount').classList.toggle('is-long', amount.length > 12);
@@ -38,15 +38,18 @@ function render(data) {
   shownKey = key;
 
   const rows = data.pledges.filter(row => row.item_id === current?.id);
-  $('#item-name').textContent = current?.name || '';
+  $('#item-name').textContent = itemLabel(current);
   $('#item-count').textContent = rows.length ? `${rows.length} người` : '';
   $('#rows').replaceChildren(...rows.slice(0, 40).map(row => {
     const line = document.createElement('li');
     line.append(element('span', row.person_name), element('b', formatAmount(row.amount, row.unit)));
     return line;
   }));
-  $('#totals').replaceChildren(...data.items.map(item => {
-    const box = element('div', item.name);
+  // A long table would not fit: only the current item and those with names already.
+  const listed = data.items.filter(item => item === current || data.pledges.some(row => row.item_id === item.id));
+  $('#totals').classList.toggle('is-many', listed.length > 8);
+  $('#totals').replaceChildren(...listed.map(item => {
+    const box = element('div', itemLabel(item));
     box.classList.toggle('is-current', item === current);
     box.append(element('b', totalText(data.pledges.filter(row => row.item_id === item.id))));
     return box;
