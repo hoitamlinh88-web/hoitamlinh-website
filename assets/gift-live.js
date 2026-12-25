@@ -1,6 +1,6 @@
 import { requireRole } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261224c';
-import { formatAmount, itemLabel } from './gift-parser.js?v=20261224c';
+import { createStore, totalsOf } from './gift-store.js?v=20261224d';
+import { formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261224d';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -23,7 +23,7 @@ function render(data) {
   if (shownItem !== current?.id) { shownItem = current?.id; before = new Set(data.pledges.map(row => row.id)); }
   const latest = data.pledges[0];
   const fresh = latest && (latest.item_id === current?.id || !before.has(latest.id)) ? latest : null;
-  const amount = fresh ? formatAmount(fresh.amount, fresh.unit) : '';
+  const amount = fresh ? pledgeText(data.items.find(item => item.id === fresh.item_id), fresh.amount, fresh.unit) : '';
   const key = fresh ? fresh.id : `item-${current?.id}`;
   $('#latest-item').textContent = fresh ? itemLabel(data.items.find(item => item.id === fresh.item_id)) : 'Bây giờ tới';
   $('#latest-name').textContent = fresh ? fresh.person_name : itemLabel(current);
@@ -42,7 +42,7 @@ function render(data) {
   $('#item-count').textContent = rows.length ? `${rows.length} người` : '';
   $('#rows').replaceChildren(...rows.slice(0, 40).map(row => {
     const line = document.createElement('li');
-    line.append(element('span', row.person_name), element('b', formatAmount(row.amount, row.unit)));
+    line.append(element('span', row.person_name), element('b', pledgeText(current, row.amount, row.unit)));
     return line;
   }));
   // A long table would not fit: only the current item and those with names already.

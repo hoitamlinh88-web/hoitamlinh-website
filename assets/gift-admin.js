@@ -1,8 +1,8 @@
 import { requireRole, signOut } from './auth.js';
 import { supabase } from './supabase-client.js';
-import { findMembers, sureMember } from './gift-names.js?v=20261224c';
-import { createStore, totalsOf } from './gift-store.js?v=20261224c';
-import { parseSpeech, formatAmount, itemLabel } from './gift-parser.js?v=20261224c';
+import { findMembers, sureMember } from './gift-names.js?v=20261224d';
+import { createStore, totalsOf } from './gift-store.js?v=20261224d';
+import { parseSpeech, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261224d';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -209,7 +209,7 @@ function hear(alternatives) {
     } else if (event.type === 'pledge') {
       const member = sureMember(event.name, members);
       const isMember = member || isKnown(event.name);
-      said.push(`Đã ghi: ${event.name} ${formatAmount(event.amount, event.unit)} (${itemLabel(event.item)})${member ? `, hội viên ${labelOf(member)}` : isMember ? '' : ', không có trong danh sách hội viên'}`);
+      said.push(`Đã ghi: ${event.name} ${pledgeText(event.item, event.amount, event.unit)} (${itemLabel(event.item)})${member ? `, hội viên ${labelOf(member)}` : isMember ? '' : ', không có trong danh sách hội viên'}`);
       attempt(() => store.addPledge({ ...event, member }));
       askingId = data.pledges[0]?.id;
       renderAsk();
@@ -217,7 +217,7 @@ function hear(alternatives) {
       which = event.items;
     } else if (data.pledges[0]) {
       const last = data.pledges[0];
-      said.push(`Đã xóa: ${last.person_name} ${formatAmount(last.amount, last.unit)}`);
+      said.push(`Đã xóa: ${last.person_name} ${pledgeText(itemById(last.item_id), last.amount, last.unit)}`);
       attempt(() => store.removePledge(last.id));
     }
   });

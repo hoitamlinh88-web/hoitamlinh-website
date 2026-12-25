@@ -106,6 +106,14 @@ export function readNumber(keys, at) {
 // "Khóm / Thơm / Dứa": any of the names can be read, the first one is shown.
 export const itemLabel = item => String(item?.name || '').split('/')[0].trim();
 
+// "Lì xì $20" is an item for red envelopes of 20 dollars; returns 20, or 0 for other items.
+export const envelopeValue = item => {
+  const match = /^\s*l[iì]\s*x[iì]\D*(\d+)/i.exec(String(item?.name || '').normalize('NFC'));
+  return match ? Number(match[1]) : 0;
+};
+const ENVELOPE_WORDS = phrases(['lì xì', 'li xi', 'lixi', 'bao lì xì', 'phong bì lì xì', 'tiền lì xì', 'tiền']);
+const ENVELOPE_UNITS = setOf('bao cái phong');
+
 const titleCase = words => words.map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 const onlyHonorifics = words => words.every(word => HONORIFICS.has(wordKey(word)));
 
@@ -152,7 +160,8 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
   }
   const words = [...carry, ...spoken];
   const keys = words.map(wordKey);
-  const targets = items.flatMap(item => item.name.split('/').map(name => ({ item, keys: keysOf(name) }))).filter(target => target.keys.length).sort((a, b) => b.keys.length - a.keys.length);
+  const envelopes = items.filter(envelopeValue).sort((a, b) => envelopeValue(b) - envelopeValue(a));
+  const targets = items.filter(item => !envelopeValue(item)).flatMap(item => item.name.split('/').map(name => ({ item, keys: keysOf(name) }))).filter(target => target.keys.length).sort((a, b) => b.keys.length - a.keys.length);
   const units = [...items.map(item => keysOf(item.unit)).filter(unit => unit.length), ...UNITS].sort((a, b) => b.length - a.length);
   // Without accents only when the word was heard without any: "dưa" must not become "dừa".
   const heardAs = (spokenKey, key) => spokenKey === key || (spokenKey === noAccent(spokenKey) && spokenKey === noAccent(key));
@@ -177,6 +186,37 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
     return hit ? { unit: words.slice(at, at + hit.length).join(' ').toLowerCase(), length: hit.length, money: false } : null;
   };
 
+  const envelopeWord = at => (envelopes.length ? matchAny(keys, at, ENVELOPE_WORDS)?.length || 0 : 0);
+  // "100", "100 đô": one of the envelope values, returns { item, length }.
+  const valueAt = at => {
+    const number = readNumber(keys, at);
+    const item = number && envelopes.find(entry => envelopeValue(entry) === number[0]);
+    if (!item) return null;
+    const money = matchAny(keys, at + number[1], CURRENCY)?.length || 0;
+    return money || number[1] > 1 || numeral(words[at]) !== null ? { item, length: number[1] + money } : null;
+  };
+  // In the red envelope part a bare number is usually the value ("Hải 100"); small other numbers,
+  // or a number with "bao", count envelopes ("Hải 3", "Hải 10 bao", "Hải 10 bao 5 đô").
+  function readEnvelopes(amount, at) {
+    let next = at, counted = false, item = null;
+    const money = matchAny(keys, next, CURRENCY)?.length || 0;
+    next += money;
+    if (!money && ENVELOPE_UNITS.has(keys[next])) { counted = true; next += 1; }
+    const word = envelopeWord(next);
+    if (word && !money) { counted = true; next += word; }
+    if (counted) {
+      const value = valueAt(next);
+      if (value) { item = value.item; next += value.length; }
+      else item = envelopes.includes(active) ? active : null;
+      return { item, amount, next };
+    }
+    item = envelopes.find(entry => envelopeValue(entry) === amount);
+    if (item) return { item, amount: 1, next };
+    if (!money && amount <= 20 && envelopes.includes(active)) return { item: active, amount, next };
+    item = envelopes.find(entry => amount % envelopeValue(entry) === 0);   // $200 is two envelopes of $100
+    return { item, amount: item ? amount / envelopeValue(item) : amount, next };
+  }
+
   const events = [];
   let active = current, buffer = [], unclear = false;
   const switchTo = item => { active = item; events.push({ type: 'item', item }); };
@@ -184,6 +224,15 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
   for (let i = 0; i < words.length;) {
     // "cam", "tới cam", "giờ qua mục cam"
     const cued = i > 0 && CUES.has(keys[i - 1]) && buffer.length > 0;
+    // "tới lì xì", "tới lì xì 50", and "tới 50" once in that part
+    const word = cued || isFillerOnly(buffer) ? envelopeWord(i) : 0;
+    const value = word || (cued && envelopes.includes(active)) ? valueAt(i + word) : null;
+    if (word || value) {
+      switchTo(value?.item || (envelopes.includes(active) ? active : envelopes.at(-1)));
+      buffer = [];
+      i += word + (value?.length || 0);
+      continue;
+    }
     const target = (cued || isFillerOnly(buffer)) && findItem(i, cued);
     if (target) {
       switchTo(target.item);
@@ -218,18 +267,31 @@ export function parseSpeech(text, { items = [], current = null, carry = [], isKn
       // Speech recognition writes "Hải" as the number "hai" when it stands alone.
       if (name.length === 1 && wordKey(name[0]) === 'hai') name = ['Hải'];
       let [amount, length] = number;
+      const nameKeys = name.map(wordKey);
+      const envelopeSaid = envelopes.length && ENVELOPE_WORDS.find(phrase => phrase.length < nameKeys.length && startsWith(nameKeys, nameKeys.length - phrase.length, phrase));
+      if (envelopeSaid) name = cleanName(name.slice(0, -envelopeSaid.length));
       // "Hải 2 bánh chưng lớn", "Hải 1 mâm xôi": the item itself follows the number. After a sum of
       // money ("Hải 100 / cam / …") it is a move to the next item instead.
       const direct = findItem(i + length);
       const directPart = direct ? null : findPart(i + length);
-      const things = !isCurrency(active?.unit) || amount === 1 || direct?.item === active;
+      const things = !(isCurrency(active?.unit) || envelopes.includes(active)) || amount === 1 || direct?.item === active;
       const after = direct || directPart ? null : unitAt(i + length);
       const singleWord = length === 1 && (DIGITS.has(keys[i]) || keys[i] === TRAM);
       // "cô Bảy năm mươi", "Văn Ba 100", "Hai Lúa": a lone number word is part of the name unless a unit follows.
       if (onlyHonorifics(name) && numeral(words[i]) === null) { buffer.push(words[i]); i += 1; continue; }
-      if (singleWord && !after && !direct && !directPart) { buffer.push(words[i]); i += 1; continue; }
+      if (singleWord && !after && !direct && !directPart && !envelopeWord(i + length)) { buffer.push(words[i]); i += 1; continue; }
 
       i += length;
+      if (envelopes.length && !(direct && things) && !directPart && (envelopeSaid || after?.money || envelopeWord(i) || (ENVELOPE_UNITS.has(keys[i]) && envelopeWord(i + 1))
+        || (envelopes.includes(active) && (!after || ENVELOPE_UNITS.has(keys[i]))))) {
+        const read = readEnvelopes(amount, i);
+        i = read.next;
+        buffer = [];
+        if (!read.item || !Number.isInteger(read.amount) || read.amount < 1 || onlyHonorifics(name) || isFillerOnly(name) || name.length > MAX_NAME_WORDS) { unclear = true; continue; }
+        if (read.item !== active) switchTo(read.item);
+        events.push({ type: 'pledge', name: titleCase(name), amount: read.amount, unit: read.item.unit || 'bao', item: read.item });
+        continue;
+      }
       let unit = '', pledgeItem = active;
       if (after) { unit = after.unit; i += after.length; }
       if (keys[i] === RUOI) { amount += 0.5; i += 1; }
@@ -288,3 +350,6 @@ export const formatAmount = (amount, unit) => {
   if (isCurrency(unit)) return `$${number}`;
   return unit ? `${number} ${unit}` : number;
 };
+
+// One envelope of $100 is shown the way it is read: "$100".
+export const pledgeText = (item, amount, unit) => (envelopeValue(item) && Number(amount) === 1 ? `$${envelopeValue(item)}` : formatAmount(amount, unit));
