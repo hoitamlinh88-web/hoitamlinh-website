@@ -72,7 +72,7 @@
 .admin-topbar{position:sticky;top:0;z-index:30;height:58px;padding:0 14px;box-shadow:0 1px 0 #dce2de}
 .admin-brand img{width:38px;height:38px}.admin-brand strong{font-size:16px}.admin-brand small{font-size:12px}
 .admin-sidebar{position:fixed;left:0;right:0;bottom:0;z-index:60;padding:0 0 env(safe-area-inset-bottom);border:0;border-top:1px solid #dce2de;background:rgba(255,255,255,.97);box-shadow:0 -4px 16px rgba(0,0,0,.06);overflow:visible;backdrop-filter:blur(8px)}
-.admin-sidebar nav{display:grid;grid-template-columns:repeat(5,1fr);gap:0;min-width:0}
+.admin-sidebar nav{display:grid;grid-template-columns:repeat(6,1fr);gap:0;min-width:0}
 .admin-sidebar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:60px;padding:6px 2px;border-radius:0;background:transparent!important;color:#6b756f;font-size:11px;font-weight:700;line-height:1.15;text-align:center}
 .admin-sidebar a:before{content:'';width:23px;height:23px;background:currentColor;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center}
 .admin-sidebar a.active{color:#18594c}.admin-sidebar a.active:after{content:'';position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:#216358}
@@ -217,3 +217,4 @@
 
 .email-sms-rules { margin: 0 0 14px; padding-left: 18px; font-size: 0.9rem; line-height: 1.5; }
 .email-sms-rules li { margin-bottom: 6px; }
+@media(max-width:760px){.admin-sidebar a[href="admin-phat-qua.html"]:before{-webkit-mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M20 7h-2.2A3 3 0 0 0 12 4.8 3 3 0 0 0 6.2 7H4a2 2 0 0 0-2 2v3h9V8h2v4h9V9a2 2 0 0 0-2-2zM3 14v5a2 2 0 0 0 2 2h6v-7zm10 7h6a2 2 0 0 0 2-2v-5h-8z'/></svg>");mask-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M20 7h-2.2A3 3 0 0 0 12 4.8 3 3 0 0 0 6.2 7H4a2 2 0 0 0-2 2v3h9V8h2v4h9V9a2 2 0 0 0-2-2zM3 14v5a2 2 0 0 0 2 2h6v-7zm10 7h6a2 2 0 0 0 2-2v-5h-8z'/></svg>")}}

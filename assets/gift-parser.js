@@ -1,0 +1,225 @@
+// Turns what the host says ("tới cam", "Hải 1 thùng", "cô Bảy năm mươi") into events for the
+// gift board: { type:'item', item } | { type:'pledge', name, amount, unit, item } | { type:'undo' }.
+// Pure functions, no page or database access.
+
+const TONES = /[\u0300\u0301\u0303\u0309\u0323]/g;
+// "hòa" and "hoà" must match, so the tone mark is moved to the end of the word.
+export const wordKey = word => {
+  const plain = String(word).toLowerCase().normalize('NFD');
+  return plain.replace(TONES, '').normalize('NFC') + (plain.match(TONES) || []).join('');
+};
+const keysOf = text => String(text || '').trim().split(/\s+/).filter(Boolean).map(wordKey);
+const setOf = text => new Set(keysOf(text));
+const phrases = list => list.map(keysOf).sort((a, b) => b.length - a.length);
+const noAccent = key => key.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+
+const DIGITS = new Map([['một', 1], ['hai', 2], ['ba', 3], ['bốn', 4], ['năm', 5], ['sáu', 6], ['bảy', 7], ['bẩy', 7], ['tám', 8], ['chín', 9]].map(([w, n]) => [wordKey(w), n]));
+const LAST_DIGITS = new Map([...DIGITS, [wordKey('mốt'), 1], [wordKey('tư'), 4], [wordKey('lăm'), 5], [wordKey('nhăm'), 5]]);
+const [MUOI, TRAM, RUOI, NUA] = ['mười', 'trăm', 'rưỡi', 'nửa'].map(wordKey);
+const TENS = setOf('mươi chục');
+const ODD = setOf('linh lẻ');
+const SCALES = new Map([['nghìn', 1e3], ['ngàn', 1e3], ['triệu', 1e6], ['tỷ', 1e9], ['tỉ', 1e9]].map(([w, n]) => [wordKey(w), n]));
+
+const CURRENCY = phrases(['đô la', 'đô', 'đô-la', 'usd', '$', 'dollar', 'dollars']);
+const UNITS = phrases(['thùng', 'bao', 'ký', 'kí', 'kg', 'kí lô', 'ký lô', 'hộp', 'phần', 'phần quà', 'chai', 'lon', 'gói', 'túi', 'bịch', 'trái', 'quả', 'cây', 'cái', 'lốc', 'két', 'giỏ', 'ổ', 'bó', 'lít', 'pound', 'lb', 'suất', 'món', 'thẻ', 'vé', 'khay', 'tô', 'dĩa', 'đĩa', 'bình', 'hũ', 'cặp', 'bộ', 'chiếc', 'đồng', 'phong bì', 'case', 'box']);
+const HONORIFICS = setOf('anh chị em cô chú bác cậu dì ông bà thầy sư bạn cháu con mợ thím dượng');
+const CUES = setOf('qua tới đến sang mục hàng phần món');
+const LEAD_FILLER = phrases(['xin cảm ơn', 'cảm ơn', 'cám ơn', 'bây giờ', 'tiếp theo', 'kế tiếp', 'tiếp tục', 'xin mời', 'hôm nay', 'giờ', 'rồi', 'dạ', 'vâng', 'à', 'ờ', 'ừ', 'mình', 'chúng ta', 'có', 'và', 'thì', 'là', 'mời', 'nói', 'về', 'còn', 'nha', 'nhé', 'xong', 'tiếp', 'ok', 'okay', 'của', 'thêm']);
+const TAIL_FILLER = phrases(['ủng hộ', 'đăng ký', 'đăng kí', 'xin', 'cho', 'tặng', 'góp', 'đóng', 'đóng góp', 'cúng dường', 'là', 'được', 'nhận', 'lấy', 'thì', 'có', 'với', 'hứa', 'xin ủng hộ', 'xin đăng ký', 'số tiền', 'thêm']);
+const UNDO = new Set(['xóa', 'xoá', 'xóa dòng cuối', 'xóa dòng vừa rồi', 'xóa người vừa rồi', 'hủy', 'hủy dòng cuối', 'sai rồi', 'sai rồi xóa'].map(text => keysOf(text).join(' ')));
+const MAX_NAME_WORDS = 6;
+
+const startsWith = (keys, at, phrase) => phrase.length > 0 && phrase.every((key, n) => keys[at + n] === key);
+const matchAny = (keys, at, list) => list.find(phrase => startsWith(keys, at, phrase));
+
+function tokenize(text) {
+  return String(text || '').normalize('NFC')
+    .replace(/\$\s*(\d[\d.,]*)/g, '$1 $ ')
+    .replace(/(\d)([^\d\s.,])/g, '$1 $2')
+    .replace(/([^\d\s.,])(\d)/g, '$1 $2')
+    .split(/\s+/)
+    .map(word => word.replace(/^[^\p{L}\p{N}$]+|[^\p{L}\p{N}$]+$/gu, ''))
+    .filter(Boolean);
+}
+
+function numeral(token) {
+  if (!/^\d[\d.,]*$/.test(token || '')) return null;
+  if (/^\d{1,3}([.,]\d{3})+$/.test(token)) return Number(token.replace(/[.,]/g, ''));
+  const value = Number(token.replace(',', '.'));
+  return Number.isFinite(value) ? value : null;
+}
+
+// 0–999, returns [value, tokens used] or null.
+function small(keys, at) {
+  const simple = i => {                          // up to 99
+    const figure = numeral(keys[i]);
+    if (figure !== null) return TENS.has(keys[i + 1]) ? [figure * 10, 2] : [figure, 1];
+    if (keys[i] === MUOI) return LAST_DIGITS.has(keys[i + 1]) ? [10 + LAST_DIGITS.get(keys[i + 1]), 2] : [10, 1];
+    if (!DIGITS.has(keys[i])) return null;
+    const digit = DIGITS.get(keys[i]);
+    if (TENS.has(keys[i + 1])) return LAST_DIGITS.has(keys[i + 2]) ? [digit * 10 + LAST_DIGITS.get(keys[i + 2]), 3] : [digit * 10, 2];
+    if (LAST_DIGITS.has(keys[i + 1]) && !DIGITS.has(keys[i + 1]) && keys[i + 1] !== wordKey('tư')) return [digit * 10 + LAST_DIGITS.get(keys[i + 1]), 2];
+    return [digit, 1];
+  };
+  let hundreds = null, used = 0;
+  if (keys[at] === TRAM) { hundreds = 1; used = 1; }
+  else {
+    const lead = numeral(keys[at]) ?? DIGITS.get(keys[at]);
+    if (lead !== undefined && keys[at + 1] === TRAM) { hundreds = lead; used = 2; }
+  }
+  if (hundreds === null) return simple(at);
+  const next = at + used;
+  if (keys[next] === RUOI) return [hundreds * 100 + 50, used + 1];
+  if (ODD.has(keys[next]) && LAST_DIGITS.has(keys[next + 1])) return [hundreds * 100 + LAST_DIGITS.get(keys[next + 1]), used + 2];
+  const rest = simple(next);
+  if (rest && rest[0] < 100) {
+    const shorthand = rest[1] === 1 && DIGITS.has(keys[next]);  // "trăm hai" = 120
+    return [hundreds * 100 + (shorthand ? rest[0] * 10 : rest[0]), used + rest[1]];
+  }
+  return [hundreds * 100, used];
+}
+
+export function readNumber(keys, at) {
+  if (keys[at] === NUA) return [0.5, 1];
+  let total = 0, used = 0, ceiling = Infinity;
+  for (;;) {
+    const part = small(keys, at + used);
+    if (!part) break;
+    const scale = SCALES.get(keys[at + used + part[1]]);
+    if (!scale || scale >= ceiling) {
+      if (!used) return part;
+      if (part[0] < ceiling) {
+        const shorthand = part[1] === 1 && DIGITS.has(keys[at + used]);  // "một triệu hai" = 1.200.000
+        total += shorthand ? part[0] * ceiling / 10 : part[0];
+        used += part[1];
+      }
+      break;
+    }
+    total += part[0] * scale;
+    used += part[1] + 1;
+    ceiling = scale;
+    if (keys[at + used] === RUOI) { total += scale / 2; used += 1; break; }
+  }
+  return used ? [total, used] : null;
+}
+
+const titleCase = words => words.map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+const onlyHonorifics = words => words.every(word => HONORIFICS.has(wordKey(word)));
+
+function cleanName(words) {
+  let name = [...words];
+  for (let hit; name.length && (hit = matchAny(name.map(wordKey), 0, LEAD_FILLER)) && name.length > hit.length;) name = name.slice(hit.length);
+  for (;;) {
+    const keys = name.map(wordKey);
+    const hit = TAIL_FILLER.find(phrase => phrase.length < keys.length && startsWith(keys, keys.length - phrase.length, phrase));
+    if (!hit || onlyHonorifics(name.slice(0, -hit.length))) break;
+    name = name.slice(0, -hit.length);
+  }
+  if (name.length > MAX_NAME_WORDS) {
+    const at = name.map(wordKey).findLastIndex((key, index) => HONORIFICS.has(key) && index < name.length - 1);
+    if (at > 0) name = name.slice(at);
+  }
+  return name;
+}
+
+const isFillerOnly = words => {
+  const keys = words.map(wordKey);
+  for (let i = 0; i < keys.length;) {
+    if (CUES.has(keys[i])) { i += 1; continue; }
+    const hit = matchAny(keys, i, LEAD_FILLER);
+    if (!hit) return false;
+    i += hit.length;
+  }
+  return true;
+};
+
+export const isCurrency = unit => Boolean(unit) && CURRENCY.some(phrase => phrase.join(' ') === keysOf(unit).join(' '));
+
+// items: [{ id, name, unit }], current: the item now being read,
+// carry: words left over from the previous sentence (a name said just before a pause).
+export function parseSpeech(text, { items = [], current = null, carry = [] } = {}) {
+  const spoken = tokenize(text);
+  if (UNDO.has(spoken.map(wordKey).join(' '))) return { events: [{ type: 'undo' }], rest: [], unclear: false };
+
+  // "Hải" … "100": the earlier words count only when this sentence starts with the number and has no name of its own.
+  if (carry.length) {
+    const alone = parseSpeech(text, { items, current });
+    if (alone.events.length || !readNumber(spoken.map(wordKey), 0)) return alone;
+  }
+  const words = [...carry, ...spoken];
+  const keys = words.map(wordKey);
+  const targets = items.map(item => ({ item, keys: keysOf(item.name) })).filter(target => target.keys.length).sort((a, b) => b.keys.length - a.keys.length);
+  const units = [...items.map(item => keysOf(item.unit)).filter(unit => unit.length), ...UNITS].sort((a, b) => b.length - a.length);
+  const findItem = (at, loose = false) => targets.find(target => startsWith(keys, at, target.keys))
+    || (loose && targets.find(target => target.keys.every((key, n) => keys[at + n] && noAccent(keys[at + n]) === noAccent(key))));
+  const unitAt = at => {
+    const money = matchAny(keys, at, CURRENCY);
+    if (money) return { unit: '$', length: money.length, money: true };
+    const hit = matchAny(keys, at, units);
+    return hit ? { unit: words.slice(at, at + hit.length).join(' ').toLowerCase(), length: hit.length, money: false } : null;
+  };
+
+  const events = [];
+  let active = current, buffer = [], unclear = false;
+  const switchTo = item => { active = item; events.push({ type: 'item', item }); };
+
+  for (let i = 0; i < words.length;) {
+    // "cam", "tới cam", "giờ qua mục cam"
+    const cued = i > 0 && CUES.has(keys[i - 1]) && buffer.length > 0;
+    const target = (cued || isFillerOnly(buffer)) && findItem(i, cued);
+    if (target) {
+      switchTo(target.item);
+      buffer = [];
+      i += target.keys.length;
+      continue;
+    }
+
+    const number = buffer.length ? readNumber(keys, i) : null;
+    if (number) {
+      const name = cleanName(buffer);
+      let [amount, length] = number;
+      const after = unitAt(i + length);
+      const singleWord = length === 1 && (DIGITS.has(keys[i]) || keys[i] === TRAM);
+      // "cô Bảy năm mươi", "Văn Ba 100", "Hai Lúa": a lone number word is part of the name unless a unit follows.
+      if (onlyHonorifics(name) && numeral(words[i]) === null) { buffer.push(words[i]); i += 1; continue; }
+      if (singleWord && !after) { buffer.push(words[i]); i += 1; continue; }
+
+      i += length;
+      let unit = '', pledgeItem = active;
+      if (after) { unit = after.unit; i += after.length; }
+      if (keys[i] === RUOI) { amount += 0.5; i += 1; }
+      if (after?.money) {
+        pledgeItem = isCurrency(active?.unit) ? active : items.find(item => isCurrency(item.unit)) || active;
+      } else if (after) {
+        // "Hải 1 thùng cam" while another item is open; "… 1 bao / cam / …" is a move to the next item.
+        const named = findItem(i);
+        const sameUnit = value => keysOf(value).join(' ') === keysOf(unit).join(' ');
+        if (named && (sameUnit(named.item.unit) || !sameUnit(active?.unit))) {
+          i += named.keys.length;
+          if (named.item !== active) switchTo(named.item);
+          pledgeItem = named.item;
+        }
+      }
+      if (onlyHonorifics(name) || isFillerOnly(name) || name.length > MAX_NAME_WORDS || !(amount > 0) || !pledgeItem) unclear = true;
+      else events.push({ type: 'pledge', name: titleCase(name), amount, unit: unit || pledgeItem.unit || '', item: pledgeItem });
+      buffer = [];
+      continue;
+    }
+    if (!buffer.length && numeral(words[i]) !== null) {   // a figure with no name before it
+      unclear = true;
+      i += 1 + (unitAt(i + 1)?.length || 0);
+      continue;
+    }
+    buffer.push(words[i]);
+    i += 1;
+  }
+
+  const rest = isFillerOnly(buffer) ? [] : buffer;
+  return { events, rest: rest.length <= MAX_NAME_WORDS ? rest : [], unclear: unclear || rest.length > 0 };
+}
+
+export const formatAmount = (amount, unit) => {
+  const number = Number(amount).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  if (isCurrency(unit)) return `$${number}`;
+  return unit ? `${number} ${unit}` : number;
+};
