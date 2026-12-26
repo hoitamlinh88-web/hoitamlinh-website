@@ -79,7 +79,7 @@
   <script type="module">
     // The clock must keep counting even if the background cannot load.
     let scene = null;
-    import('./assets/countdown-scene.js?v=20261225a')
+    import('./assets/countdown-scene.js?v=20261225b')
       .then(({ startScene }) => { scene = startScene($('scene')); if (celebrating) scene.celebrate(); })
       .catch(error => console.warn('background', error));
     // Midnight in California: Jan 1, 2027 00:00 PST (UTC-8). Add ?test=15 to the address to try the last seconds.
