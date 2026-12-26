@@ -6,6 +6,7 @@
 //   { action: "inbox_webhook" }                  -> URL to paste into the Twilio Messaging Service
 // The email-inbox function may also send a campaign it created (header x-internal-key).
 // Every message goes out as MMS, except to members marked sms_only (plain SMS, long texts in two messages). Failed campaign messages are retried once, 1 hour later (twilio-status).
+// A recipient row with its own message gets that text instead of the campaign's (gift board lists).
 // Secrets: TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET, TWILIO_MESSAGING_SERVICE_SID
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -190,7 +191,7 @@ Deno.serve(async req => {
   }
 
   const { data: recipients, error: recipientError } = await admin.from('message_recipients')
-    .select('id,destination,member_id,members(sms_opt_in,is_active,sms_only)')
+    .select('id,destination,member_id,message,members(sms_opt_in,is_active,sms_only)')
     .eq('campaign_id', campaignId).eq('status', 'pending');
   if (recipientError) return json({ error: recipientError.message }, 500);
 
@@ -211,7 +212,7 @@ Deno.serve(async req => {
       await admin.from('message_recipients').update({ status: 'failed', error_message: 'Số điện thoại không hợp lệ' }).eq('id', recipient.id);
       continue;
     }
-    const sent = await sendText(to, withOptOut(campaign.message), campaign.media_url, sendAt, Boolean(member.sms_only), async (sid, index) => await admin.from('message_recipients')
+    const sent = await sendText(to, withOptOut(recipient.message || campaign.message), campaign.media_url, sendAt, Boolean(member.sms_only), async (sid, index) => await admin.from('message_recipients')
       .update(index ? { second_message_id: sid } : { status: sendAt ? 'scheduled' : 'sent', provider_message_id: sid, second_message_id: null, sent_at: sendAt ?? new Date().toISOString(), error_message: null }).eq('id', recipient.id));
     if (sent.ok) {
       if (sendAt) result.scheduled++; else result.sent++;
