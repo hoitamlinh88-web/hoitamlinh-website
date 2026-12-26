@@ -174,7 +174,7 @@ function renderCampaignDetail() {
   const rows = detailRows.filter(test);
   document.querySelector('#campaign-detail-rows').innerHTML = rows.length ? rows.map(row => {
     const [label, cls] = RECIPIENT_LABELS[row.status] || [row.status, 'is-pending'];
-    return `<tr><td><strong>${escapeHtml(row.members?.full_name || 'Không rõ')}</strong></td><td>${escapeHtml(prettyPhone(row.destination))}</td><td><span class="recipient-status ${cls}">${escapeHtml(label)}</span></td><td>${escapeHtml(row.error_message || (row.sent_at ? formatWhen(row.sent_at) : ''))}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(row.members?.full_name || 'Không rõ')}</strong>${row.message ? `<details><summary>Xem tin</summary><span style="white-space:pre-line">${escapeHtml(row.message)}</span></details>` : ''}</td><td>${escapeHtml(prettyPhone(row.destination))}</td><td><span class="recipient-status ${cls}">${escapeHtml(label)}</span></td><td>${escapeHtml(row.error_message || (row.sent_at ? formatWhen(row.sent_at) : ''))}</td></tr>`;
   }).join('') : '<tr><td colspan="4">Không có ai trong mục này.</td></tr>';
 }
 
@@ -193,7 +193,7 @@ async function openCampaignDetail(campaignId) {
   dialog.showModal();
   if (access.preview) { detailRows = []; renderCampaignDetail(); return; }
   const [recipientResult, campaignResult] = await Promise.all([
-    supabase.from('message_recipients').select('status,destination,error_message,sent_at,members(full_name)').eq('campaign_id', campaignId),
+    supabase.from('message_recipients').select('status,destination,error_message,sent_at,message,members(full_name)').eq('campaign_id', campaignId),
     supabase.from('message_campaigns').select('message,media_url').eq('id', campaignId).single()
   ]);
   if (recipientResult.error) {

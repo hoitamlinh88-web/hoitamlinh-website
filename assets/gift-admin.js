@@ -1,8 +1,9 @@
 import { requireRole, signOut } from './auth.js';
 import { supabase } from './supabase-client.js';
-import { findMembers, sureMember } from './gift-names.js?v=20261225e';
-import { createStore, totalsOf } from './gift-store.js?v=20261225e';
-import { parseSpeech, isFact, itemLabel, pledgeText } from './gift-parser.js?v=20261225e';
+import { findMembers, sureMember } from './gift-names.js?v=20261225f';
+import { createStore, totalsOf } from './gift-store.js?v=20261225f';
+import { setupGiftSend } from './gift-send.js?v=20261225f';
+import { parseSpeech, isFact, itemLabel, pledgeText } from './gift-parser.js?v=20261225f';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -36,9 +37,9 @@ const memberById = id => members.find(member => member.id === id) || null;
 
 async function loadMembers() {
   let rows = [];
-  if (access.preview) rows = ['Hai Hoa', 'Hai Tuyet', 'Anh Khai', 'Châu Ninh', 'Lan Nguyen', 'Cassie - Hien Tran'].map((full_name, n) => ({ id: `m${n}`, full_name }));
+  if (access.preview) rows = ['Hai Hoa', 'Hai Tuyet', 'Anh Khai', 'Châu Ninh', 'Lan Nguyen', 'Cassie - Hien Tran'].map((full_name, n) => ({ id: `m${n}`, full_name, phone: `(714) 555-01${n}0`, is_active: true, sms_opt_in: n !== 1 }));
   else for (let from = 0; ; from += 1000) {
-    const { data: page, error } = await supabase.from('members').select('id,full_name,phone').order('full_name').order('id').range(from, from + 999);
+    const { data: page, error } = await supabase.from('members').select('id,full_name,phone,is_active,sms_opt_in').order('full_name').order('id').range(from, from + 999);
     if (error) throw error;
     rows.push(...page);
     if (page.length < 1000) break;
@@ -177,6 +178,7 @@ $('#gift-export').addEventListener('click', () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
+setupGiftSend({ store, access, getMembers: () => members, reloadMembers: loadMembers, showNotice, escapeHtml });
 $('#open-live').addEventListener('click', () => window.open(`man-hinh-phat-qua.html${access.preview ? '?preview=1' : ''}`, 'htl-gift-live', 'popup,width=1280,height=720'));
 
 /* ---------- What was said ---------- */
