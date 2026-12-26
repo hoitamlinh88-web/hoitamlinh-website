@@ -1,5 +1,5 @@
 // Background of countdown-2027.html: a city by the water on New Year's Eve, with fireworks over it.
-// Quiet fireworks at both sides while counting; the whole sky once `celebrate()` is called.
+// While counting only a small one now and then at the side; the whole sky once `celebrate()` is called.
 // Everything is drawn here, so the page needs no pictures.
 export function startScene(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -26,7 +26,7 @@ export function startScene(canvas) {
     c.fillStyle = spot; c.fillRect(0, 0, 32, 32);
   });
   let W = 0, H = 0, unit = 1, ground = 0;
-  let sky, city, mirror, dust = [], shells = [], nextAt = 0, party = false;
+  let sky, city, mirror, dust = [], shells = [], nextAt = null, party = false;
 
   // Always the same skyline, whatever the window size.
   function seeded(seed) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
@@ -109,7 +109,7 @@ export function startScene(canvas) {
   /* ---------- Fireworks ---------- */
   function launch(now, side) {
     const x = party ? between(0.06, 0.94) : side ? between(0.72, 0.95) : between(0.05, 0.28);
-    const y = between(0.1, party ? 0.48 : 0.4), size = between(0.75, 1.25) * (party ? 1.1 : 1);
+    const y = between(0.1, party ? 0.48 : 0.4), size = party ? between(0.85, 1.45) : between(0.45, 0.65);
     const willow = Math.random() < 0.38, [color, core] = willow ? PALETTES[Math.floor(Math.random() * 2)] : pick(PALETTES);
     const count = Math.round((willow ? 120 : 170) * Math.min(1.2, size));
     const sparks = Array.from({ length: count }, () => {
@@ -189,11 +189,12 @@ export function startScene(canvas) {
   let side = false;
   function frame(ms) {
     const now = ms / 1000;
-    if (now > nextAt && shells.length < (party ? 11 : 5)) {
+    nextAt ??= now + 4;
+    if (now > nextAt && shells.length < (party ? 13 : 1)) {
       side = !side;
       launch(now, side);
-      if (Math.random() < 0.3) launch(now + 0.25, side);
-      nextAt = now + (party ? between(0.18, 0.5) : between(0.8, 1.6));
+      if (party && Math.random() < 0.35) launch(now + 0.25, side);
+      nextAt = now + (party ? between(0.18, 0.5) : between(12, 20));
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     ctx.drawImage(sky, 0, 0);
@@ -210,5 +211,9 @@ export function startScene(canvas) {
   // Without motion: one picture with a few open fireworks.
   function still() { [0, 1, 0].forEach((at, n) => { launch(-2.1 - n * 0.2, at); }); nextAt = Infinity; frame(0); }
   if (calm) still(); else requestAnimationFrame(frame);
-  return { celebrate() { party = true; nextAt = 0; } };
+  return { celebrate() {
+    if (party) return;
+    party = true; nextAt = 0;
+    if (!calm) for (let n = 0; n < 6; n += 1) launch(performance.now() / 1000 + n * 0.12, n % 2);   // midnight opens with a volley
+  } };
 }
