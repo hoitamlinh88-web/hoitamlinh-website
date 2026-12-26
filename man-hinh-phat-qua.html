@@ -12,19 +12,22 @@
     :root{--maroon:#6d0d1a;--deep:#4b0711;--cream:#fffaf4;--line:#f1e3da;--ink:#2e1210;--gold:#ffc647;--red:#c9202c;--row:min(2.75vh,1.75vw)}
     *{box-sizing:border-box}
     html,body{height:100%;margin:0}
-    body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);gap:1.1vh;padding:1vh 1.6vw 1.2vh;overflow:hidden;background:#7d0006 url(assets/tet-2027-nen.jpg?v=20261225d) center top/cover no-repeat;color:var(--cream);font-family:"Be Vietnam Pro",system-ui,sans-serif;font-weight:500}
+    body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);gap:1.1vh;padding:1vh 1.6vw 1.2vh;overflow:hidden;background:#7d0006 url(assets/tet-2027-nen.jpg?v=20261225e) center top/cover no-repeat;color:var(--cream);font-family:"Be Vietnam Pro",system-ui,sans-serif;font-weight:500}
     header{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;gap:1.2vw}
     header img{width:6vh;height:6vh;object-fit:contain}
-    h1{margin:0;color:var(--cream);font-size:min(4.6vh,3.4vw);font-weight:800;line-height:1.2;letter-spacing:-.015em;text-align:center}
+    h1{margin:0;color:var(--cream);font-size:min(4.6vh,3.4vw);font-weight:800;line-height:1.15;letter-spacing:-.015em;text-align:center}
+    .heading{text-align:center}
+    .heading p{margin:0;color:#ffd9c2;font-size:min(2.3vh,1.7vw);font-weight:600;line-height:1.2;letter-spacing:.04em}
     #fullscreen{position:absolute;right:0;padding:8px 16px;border:1px solid rgba(255,248,232,.45);border-radius:22px;background:var(--deep);color:var(--cream);font:inherit;font-size:15px;cursor:pointer;transition:opacity .3s}
     .is-idle #fullscreen:not(:focus-visible){opacity:0}
     :fullscreen #fullscreen{visibility:hidden}
 
     /* the words and the two cards stay between the lanterns and the goat of the picture */
-    .latest{--size:min(7.6vh,4.6vw);width:50vw;height:12vh;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:nowrap}
+    .latest{--size:min(6.7vh,4.2vw);width:50vw;height:11vh;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:nowrap}
     .latest>*{text-shadow:0 .03em .25em rgba(60,4,14,.75)}
-    .latest-item{font-size:min(3.1vh,2vw);font-weight:600;line-height:1.2;color:#ffd9c2}
-    .latest-line{display:flex;gap:.3em;font-size:calc(var(--size)*var(--fit,1));font-weight:800;line-height:1.15}
+    .latest-item{font-size:min(2.8vh,1.9vw);font-weight:600;line-height:1.2;color:#ffd9c2}
+    .latest-line{display:flex;align-items:baseline;gap:.3em;font-size:calc(var(--size)*var(--fit,1));font-weight:800;line-height:1.15}
+    .latest-lead{color:var(--gold);font-size:.72em;font-weight:700}
     .latest-amount{color:var(--gold);font-variant-numeric:tabular-nums}
     .latest.is-new>*{animation:arrive .5s cubic-bezier(.2,1.2,.4,1)}
     @keyframes arrive{from{opacity:0;transform:scale(.88)}}
@@ -64,7 +67,7 @@
     body.is-idle{cursor:none}
     @media(orientation:portrait){
       :root{--row:min(2vh,3.4vw)}
-      h1{font-size:5.6vw}header img{width:11vw;height:11vw}#fullscreen{padding:6px 10px;font-size:12px}
+      h1{font-size:5.6vw}.heading p{font-size:3vw}header img{width:11vw;height:11vw}#fullscreen{padding:6px 10px;font-size:12px}
       .latest{--size:7vw;width:100%;height:9vh}.latest-item{font-size:3.4vw}.facts{width:100%}
       .board{grid-auto-flow:row;grid-auto-columns:auto;grid-auto-rows:minmax(0,1fr);gap:0}.column{border-radius:0}.column+.column{border-top:1px solid var(--line)}
     }
@@ -74,16 +77,19 @@
 <body>
   <header>
     <img src="https://rbxebagnwgmhrepnftwp.supabase.co/storage/v1/object/public/site-images/tam-linh.png" alt="Hội Tâm Linh">
-    <h1 id="title">Phân Chia Công Đức</h1>
+    <div class="heading">
+      <h1 id="title">Phân Chia Công Đức</h1>
+      <p>Tết Đinh Mùi 2027</p>
+    </div>
     <button id="fullscreen" type="button">Toàn màn hình</button>
   </header>
   <section class="latest" id="latest" aria-live="polite">
     <span class="latest-item" id="latest-item"></span>
-    <span class="latest-line" id="latest-line"><span id="latest-name"></span><span class="latest-amount" id="latest-amount"></span></span>
+    <span class="latest-line" id="latest-line"><span class="latest-lead" id="latest-lead">Bây giờ tới</span><span id="latest-name"></span><span class="latest-amount" id="latest-amount"></span></span>
   </section>
   <section class="facts" id="facts" hidden></section>
   <main class="board" id="board"></main>
   <p id="offline" hidden>Đang nối lại…</p>
-  <script type="module" src="assets/gift-live.js?v=20261225d"></script>
+  <script type="module" src="assets/gift-live.js?v=20261225e"></script>
 </body>
 </html>
