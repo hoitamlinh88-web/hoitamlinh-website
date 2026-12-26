@@ -1,7 +1,7 @@
 // The screen for the room: every item is a row with the people who gave it, and the row being read lights up.
 import { requireRole } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261225d';
-import { envelopeValue, isFact, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261225d';
+import { createStore, totalsOf } from './gift-store.js?v=20261225e';
+import { envelopeValue, isFact, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261225e';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -101,7 +101,10 @@ function drawLatest(current) {
   const fresh = latest && (latest.item_id === current?.id || !before.has(latest.id)) ? latest : null;
   const item = fresh ? data.items.find(entry => entry.id === fresh.item_id) : current;
   const fact = !fresh && isFact(item) ? factText(item) : '';
-  $('#latest-item').textContent = fact ? itemLabel(item) : fresh ? itemLabel(item) : 'Bây giờ tới';
+  const isNext = !fact && !fresh;  // nobody read yet: "Bây giờ tới Cam" on one line
+  $('#latest-item').textContent = itemLabel(item);
+  $('#latest-item').hidden = isNext;
+  $('#latest-lead').hidden = !isNext;
   $('#latest-name').textContent = fact || (fresh ? fresh.person_name : itemLabel(item));
   $('#latest-amount').textContent = fresh ? pledgeText(item, fresh.amount, fresh.unit) : '';
   $('#latest-amount').hidden = !fresh;
