@@ -69,7 +69,8 @@ async function scheduleRetry(admin: any, row: any, reason: string): Promise<bool
   const when = new Date(Date.now() + RETRY_MINUTES * 60000);
   // sms_only members get SMS again (both messages when the text was split), everyone else MMS.
   const smsOnly = Boolean(member?.sms_only);
-  const texts = smsOnly ? smsTexts(withOptOut(campaign.message), campaign.media_url) : [withOptOut(campaign.message)];
+  const body = withOptOut(row.message || campaign.message);
+  const texts = smsOnly ? smsTexts(body, campaign.media_url) : [body];
   const sids: string[] = [];
   for (const [index, text] of texts.entries()) {
     const form = new URLSearchParams({
@@ -119,7 +120,7 @@ Deno.serve(async req => {
   await admin.from('sms_messages').update({ status: twilioStatus }).eq('provider_message_id', sid);
 
   // Campaign recipients. "sent" only moves a row forward from scheduled/sent.
-  const { data: row } = await admin.from('message_recipients').select('id,campaign_id,member_id,status,destination,retry_count').or(`provider_message_id.eq.${sid},second_message_id.eq.${sid}`).maybeSingle();
+  const { data: row } = await admin.from('message_recipients').select('id,campaign_id,member_id,status,destination,retry_count,message').or(`provider_message_id.eq.${sid},second_message_id.eq.${sid}`).maybeSingle();
   if (!row) return new Response('ok');
   if (mapped === 'sent' && row.status !== 'scheduled') return new Response('ok');
 
