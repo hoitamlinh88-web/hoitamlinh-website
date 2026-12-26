@@ -1,7 +1,7 @@
 // The screen for the room: every item is a row with the people who gave it, and the row being read lights up.
 import { requireRole } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261225c';
-import { envelopeValue, isFact, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261225c';
+import { createStore, totalsOf } from './gift-store.js?v=20261225d';
+import { envelopeValue, isFact, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261225d';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -78,7 +78,14 @@ function fitItem(box) {
   box.style.fontSize = '';
   if (box.scrollWidth > box.clientWidth) box.style.fontSize = `${parseFloat(getComputedStyle(box).fontSize) * Math.max(0.6, box.clientWidth / box.scrollWidth * 0.98)}px`;
 }
+// A long name or amount gets smaller letters so it never runs over the lanterns or the goat.
+function fitLatest() {
+  const line = $('#latest-line');
+  line.style.setProperty('--fit', 1);
+  line.style.setProperty('--fit', Math.min(1, $('#latest').clientWidth / line.offsetWidth * 0.99));
+}
 const fitAll = () => {
+  fitLatest();
   document.querySelectorAll('.column').forEach(fitColumn);
   document.querySelectorAll('.row:not(.is-current) .row-item').forEach(fitItem);
 };
@@ -97,7 +104,8 @@ function drawLatest(current) {
   $('#latest-item').textContent = fact ? itemLabel(item) : fresh ? itemLabel(item) : 'Bây giờ tới';
   $('#latest-name').textContent = fact || (fresh ? fresh.person_name : itemLabel(item));
   $('#latest-amount').textContent = fresh ? pledgeText(item, fresh.amount, fresh.unit) : '';
-  $('#latest').classList.toggle('is-long', $('#latest').textContent.replace(/\s+/g, ' ').trim().length > 25);
+  $('#latest-amount').hidden = !fresh;
+  fitLatest();
   const key = fresh ? fresh.id : `item-${current?.id}-${fact}`;
   const isNew = key !== shownKey;
   shownKey = key;
