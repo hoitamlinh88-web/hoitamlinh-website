@@ -1,9 +1,9 @@
 import { requireRole, signOut } from './auth.js';
 import { supabase } from './supabase-client.js';
-import { findMembers, sureMember } from './gift-names.js?v=20261225f';
-import { createStore, totalsOf } from './gift-store.js?v=20261225f';
-import { setupGiftSend } from './gift-send.js?v=20261225f';
-import { parseSpeech, isFact, itemLabel, pledgeText } from './gift-parser.js?v=20261225f';
+import { findMembers, sureMember } from './gift-names.js?v=20261225g';
+import { createStore, totalsOf } from './gift-store.js?v=20261225g';
+import { setupGiftSend } from './gift-send.js?v=20261225g';
+import { parseSpeech, isFact, itemLabel, pledgeText } from './gift-parser.js?v=20261225g';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -105,6 +105,11 @@ function render() {
   renderAsk();
   $('#gift-count').textContent = data.pledges.length ? `(${data.pledges.length})` : '';
   if (document.activeElement !== $('#gift-title')) $('#gift-title').value = data.board.title || '';
+  const started = Boolean(data.board.started), known = data.items.length > 0 || data.online;
+  $('#gift-start').disabled = !known;
+  $('#gift-start').textContent = started ? 'Về hình bìa' : 'Bắt đầu';
+  $('#gift-start').classList.toggle('primary', !started);
+  $('#gift-cover').hidden = started || !known;
   const waiting = $('#gift-waiting');
   waiting.hidden = data.online && !data.waiting;
   waiting.textContent = data.waiting ? `${data.waiting} dòng chưa lưu lên mạng. Hệ thống đang tự gửi lại, đừng tắt trang này.` : 'Đang mất kết nối. Hệ thống đang tự nối lại.';
@@ -179,6 +184,7 @@ $('#gift-export').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
 setupGiftSend({ store, access, getMembers: () => members, reloadMembers: loadMembers, showNotice, escapeHtml });
+$('#gift-start').addEventListener('click', () => attempt(() => store.updateBoard({ started: !data.board.started })));
 $('#open-live').addEventListener('click', () => window.open(`man-hinh-phat-qua.html${access.preview ? '?preview=1' : ''}`, 'htl-gift-live', 'popup,width=1280,height=720'));
 
 /* ---------- What was said ---------- */

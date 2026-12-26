@@ -1,7 +1,7 @@
 // The screen for the room: every item is a row with the people who gave it, and the row being read lights up.
 import { requireRole } from './auth.js';
-import { createStore, totalsOf } from './gift-store.js?v=20261225f';
-import { envelopeValue, isFact, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261225f';
+import { createStore, totalsOf } from './gift-store.js?v=20261225g';
+import { envelopeValue, isFact, formatAmount, itemLabel, pledgeText } from './gift-parser.js?v=20261225g';
 
 const access = await requireRole(['admin']);
 const $ = selector => document.querySelector(selector);
@@ -138,6 +138,9 @@ function render(latestData) {
   data = latestData;
   $('#offline').hidden = data.online;
   if (!data.items.length && !data.online) return;
+  document.body.classList.toggle('is-started', Boolean(data.board.started));
+  $('#cover-picture').hidden = Boolean(data.board.started) && !$('#cover-picture').classList.contains('was-shown');
+  if (!data.board.started) $('#cover-picture').classList.add('was-shown');
   const state = JSON.stringify([data.items, data.pledges, data.board]);
   if (state === drawn) return;
   drawn = state;

@@ -1,8 +1,8 @@
 // "Gửi list cho từng người": everyone on the gift board gets a text with only their own lines.
 // One campaign, with a separate message for each recipient (message_recipients.message).
 import { supabase } from './supabase-client.js';
-import { itemLabel, pledgeText } from './gift-parser.js?v=20261225f';
-import { totalsOf } from './gift-store.js?v=20261225f';
+import { itemLabel, pledgeText } from './gift-parser.js?v=20261225g';
+import { totalsOf } from './gift-store.js?v=20261225g';
 
 const MAX_LENGTH = 1400;   // leaves room for the STOP line the server adds
 const TEXT_KEY = 'htl-gift-send-text';
