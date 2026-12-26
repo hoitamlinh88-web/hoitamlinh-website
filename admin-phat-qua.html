@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Phát quà - Hội Tâm Linh</title>
-  <link rel="stylesheet" href="assets/site.css?v=20261225e">
+  <link rel="stylesheet" href="assets/site.css?v=20261225f">
   <style>
     .gift-listen{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center;padding:20px}
     .gift-mic{width:148px;height:148px;border:0;border-radius:50%;background:#216358;color:#fff;font:inherit;font-size:17px;font-weight:700;line-height:1.3;cursor:pointer}
@@ -41,9 +41,25 @@
     #gift-ask{margin-top:10px;padding:10px 12px;border-radius:10px;background:#fff3dc}
     #gift-ask .gift-pick{min-height:42px;padding:6px 16px;font-size:16px;background:#fff}
     #gift-ask strong{margin-right:4px}
-    #gift-list .member{min-width:180px}#gift-list select{min-width:96px}.gift-grid .panel-heading .gift-tools{flex:none}
+    #gift-list .member{min-width:180px}#gift-list select{min-width:96px}.gift-grid .panel-heading:has(.gift-tools){flex-wrap:wrap}.gift-grid .panel-heading>:first-child{flex:1 1 260px;min-width:0}
     #gift-list input[name=member]::placeholder{color:#8b948f}
+    .gift-grid>*{min-width:0}.gift-grid .table-wrap{overflow-x:auto}#gift-items td:first-child,#gift-list td:first-child{min-width:120px}#gift-list .unit,#gift-items .unit{min-width:70px}#gift-list .num{min-width:64px}
     .gift-tools{display:flex;gap:8px;flex-wrap:wrap}
+    .gift-send{width:min(720px,calc(100% - 16px));max-height:calc(100vh - 30px)}
+    .gift-send textarea{width:100%;padding:10px 12px;border:1px solid #cfd6d2;border-radius:6px;font:inherit;font-size:15px;font-weight:400;line-height:1.5;resize:vertical}
+    .gift-send .gift-send-hint{margin:0;color:#5d6862;font-size:14px;line-height:1.5}
+    .gift-send .gift-send-check{display:flex;align-items:center;gap:10px;font-size:15px}
+    .gift-send input[type=checkbox]{flex:none;width:20px;height:20px;margin:0;padding:0;accent-color:#216358}
+    #gift-send-ready{border:1px solid #e1e5e2;border-radius:8px}
+    .gift-send-row{display:flex;gap:12px;align-items:flex-start;padding:11px 14px;border-top:1px solid #e1e5e2}.gift-send-row:first-child{border-top:0}
+    .gift-send-row details{flex:1;min-width:0}.gift-send-row summary{cursor:pointer;line-height:1.4}.gift-send-row summary span{color:#5d6862;font-size:14px}
+    .gift-send-row em{margin-left:6px;color:#1b6a46;font-size:13px;font-style:normal;font-weight:700}.gift-send-row em.is-warn{color:#9a5b00}
+    .gift-send-row p{margin:8px 0 2px;padding:10px 12px;border-radius:8px;background:#f3f6f4;font-size:15px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+    .gift-send-empty{margin:0;padding:14px}
+    #gift-send-blocked{padding:12px 14px;border-radius:8px;background:#fff3dc;color:#5f420e;font-size:14px;line-height:1.5}
+    #gift-send-blocked h3{margin:0 0 4px;font-size:15px}#gift-send-blocked ul{margin:0;padding-left:18px}
+    .gift-send .member-dialog-error{flex:1;font-size:14px}
+    .gift-send .member-dialog-foot{position:sticky;bottom:0;padding:14px 22px;border-top:1px solid #e1e5e2;background:#fff}
     @media(max-width:1400px){.gift-grid{grid-template-columns:1fr}}
     @media(max-width:560px){.gift-listen{grid-template-columns:1fr;justify-items:center}.gift-listen>div{width:100%}.gift-grid .num,.gift-grid .unit{width:68px}}
   </style>
@@ -116,7 +132,7 @@
         <section class="admin-panel" aria-labelledby="gift-list-title">
           <div class="panel-heading">
             <div><h2 id="gift-list-title">Danh sách đăng ký <span id="gift-count"></span></h2><p>Cột Tên hiện trên màn hình live. Cột Hội viên chỉ thấy ở đây.</p></div>
-            <div class="gift-tools"><button class="button" id="gift-export" type="button">Tải Excel (CSV)</button><button class="button" id="gift-clear" type="button">Xóa hết</button></div>
+            <div class="gift-tools"><button class="button primary" id="gift-send" type="button">Gửi list cho từng người</button><button class="button" id="gift-export" type="button">Tải Excel (CSV)</button><button class="button" id="gift-clear" type="button">Xóa hết</button></div>
           </div>
           <div class="table-wrap"><table class="admin-table">
             <thead><tr><th>Tên</th><th>Hội viên</th><th>Số</th><th>Đơn vị</th><th>Mục</th><th></th></tr></thead>
@@ -125,10 +141,23 @@
           <datalist id="gift-members"></datalist>
         </section>
       </div>
+      <dialog class="member-dialog gift-send" id="gift-send-dialog" aria-labelledby="gift-send-title">
+        <div class="member-dialog-head"><h2 id="gift-send-title">Gửi list cho từng người</h2><button class="member-dialog-close" type="button" data-gift-send-close aria-label="Đóng">×</button></div>
+        <div class="member-dialog-body">
+          <p class="gift-send-hint">Mỗi người nhận một tin nhắn riêng, chỉ có phần của mình. Bấm vào tên để xem trước tin. Chữ {tên} sẽ tự đổi thành tên người nhận.</p>
+          <label>Lời mở đầu<textarea id="gift-send-opening" rows="4" maxlength="500"></textarea></label>
+          <label>Lời kết<textarea id="gift-send-closing" rows="3" maxlength="500"></textarea></label>
+          <button class="gift-delete" id="gift-send-reset" type="button" style="justify-self:start;padding:0;color:#216358">Dùng lại lời mẫu</button>
+          <div id="gift-send-blocked" hidden></div>
+          <label class="gift-send-check"><input type="checkbox" id="gift-send-all"> Chọn tất cả</label>
+          <div id="gift-send-ready"></div>
+        </div>
+        <div class="member-dialog-foot"><p class="member-dialog-error" id="gift-send-error" role="alert" hidden></p><button class="button" type="button" data-gift-send-close>Đóng</button><button class="button primary" id="gift-send-go" type="button">Gửi</button></div>
+      </dialog>
       <div class="editor-notice" id="gift-notice" role="status" hidden></div>
     </main>
   </div>
-  <script type="module" src="assets/gift-admin.js?v=20261225e"></script>
+  <script type="module" src="assets/gift-admin.js?v=20261225f"></script>
   <script type="module" src="assets/signup-badge.js?v=20261219a"></script>
 </body>
 </html>
