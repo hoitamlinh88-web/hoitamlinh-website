@@ -14,17 +14,22 @@ export function fireworksSound(context) {
     for (const value of data) peak = Math.max(peak, Math.abs(value));
     if (peak) for (let i = 0; i < data.length; i += 1) data[i] /= peak;
   }
-  // Noise through a low-pass filter whose limit falls: a sharp crack that turns into a rumble.
+  // An explosion is only noise, no tone at all: a hard crack, then a body that gets darker, then a long uneven rumble.
   const makeBoom = () => {
-    const top = between(2200, 4200), deep = between(62, 88), length = between(0.32, 0.5);
-    return sound(2.2, 1, data => {
-      let a = 0, b = 0, phase = 0;
+    const body = between(700, 1300), hold = between(7, 11), rumble = between(2.2, 3.2);
+    return sound(3, 1, data => {
+      let a = 0, b = 0, deep = 0, deeper = 0, sway = 0, target = 0;
       for (let i = 0; i < data.length; i += 1) {
-        const t = i / rate, limit = 130 + top * Math.exp(-t * 16), k = 1 - Math.exp(-2 * Math.PI * limit / rate);
-        a += k * (Math.random() * 2 - 1 - a); b += k * (a - b);
-        phase += 2 * Math.PI * (34 + deep * Math.exp(-t * 9)) / rate;
-        const attack = Math.min(1, t / 0.003);
-        data[i] = attack * (b * (1.5 * Math.exp(-t * 11) + 2.6 * Math.exp(-t / length)) + Math.sin(phase) * 0.75 * Math.exp(-t * 6.5));
+        const t = i / rate, noise = Math.random() * 2 - 1;
+        const limit = 9000 * Math.exp(-t * 55) + body * Math.exp(-t * 3.2) + 110, k = 1 - Math.exp(-2 * Math.PI * limit / rate);
+        a += k * (noise - a); b += k * (a - b);
+        deep += 0.013 * (noise - deep); deeper += 0.013 * (deep - deeper);
+        if (i % 900 === 0) target = between(0.35, 1.25);   // the rumble comes in uneven waves
+        sway += 0.0012 * (target - sway);
+        const crack = noise * Math.exp(-t * 130) * 0.9;
+        const main = b * (3.2 * Math.exp(-t * 24) + 3 * Math.exp(-t * hold));
+        const low = deeper * 13 * (Math.exp(-t * 4) + 0.3 * sway * Math.exp(-t * rumble));
+        data[i] = Math.tanh((crack + main + low) * 1.5) * Math.min(1, t / 0.0012) * Math.min(1, (3 - t) / 0.3);
       }
       normalize(data);
     });
@@ -37,22 +42,11 @@ export function fireworksSound(context) {
     }
     normalize(data);
   });
-  const makeWhistle = () => {
-    const low = between(650, 900), high = between(1900, 2700);
-    return sound(1.1, 1, data => {
-      let phase = 0;
-      for (let i = 0; i < data.length; i += 1) {
-        const at = i / data.length;
-        phase += 2 * Math.PI * (low + (high - low) * at ** 0.6 + 28 * Math.sin(at * 70)) / rate;
-        data[i] = (Math.sin(phase) * 0.8 + (Math.random() * 2 - 1) * 0.2) * Math.sin(Math.PI * at) ** 0.8;
-      }
-    });
-  };
-  const booms = Array.from({ length: 6 }, makeBoom), crackles = Array.from({ length: 3 }, makeCrackle), whistles = Array.from({ length: 3 }, makeWhistle);
+  const booms = Array.from({ length: 8 }, makeBoom), crackles = Array.from({ length: 3 }, makeCrackle);
 
-  // booms and whistles -> echo between the buildings -> limiter -> master
+  // everything -> echo between the buildings -> limiter -> master
   const master = context.createGain(), limiter = context.createDynamicsCompressor(), dry = context.createGain(), echo = context.createConvolver(), wet = context.createGain();
-  limiter.threshold.value = -12; limiter.ratio.value = 12; limiter.knee.value = 8; limiter.attack.value = 0.002; limiter.release.value = 0.22;
+  limiter.threshold.value = -7; limiter.ratio.value = 12; limiter.knee.value = 6; limiter.attack.value = 0.003; limiter.release.value = 0.12;
   echo.buffer = sound(2.8, 2, data => {
     let low = 0;
     for (let i = 0; i < data.length; i += 1) {
@@ -60,8 +54,12 @@ export function fireworksSound(context) {
       low += 0.16 * (Math.random() * 2 - 1 - low);
       data[i] = t < 0.03 ? 0 : low * Math.exp(-t * 2.1);
     }
+    for (let n = 0; n < 9; n += 1) {
+      const start = Math.floor(between(0.09, 1.1) * rate), power = 1.6 * Math.exp(-start / rate * 2.4);
+      for (let i = 0; i < rate * 0.012; i += 1) data[start + i] += (Math.random() * 2 - 1) * power * Math.exp(-i / rate * 260);
+    }
   });
-  wet.gain.value = 0.55; dry.connect(limiter); dry.connect(echo); echo.connect(wet); wet.connect(limiter);
+  wet.gain.value = 0.3; dry.connect(limiter); dry.connect(echo); echo.connect(wet); wet.connect(limiter);
   limiter.connect(master); master.gain.value = 0.85; master.connect(context.destination);
 
   function play(buffer, when, volume, x, speed = 1) {
@@ -71,12 +69,12 @@ export function fireworksSound(context) {
   }
   return {
     // One firework: leaves the ground in `delay` seconds and opens `rise` seconds later. x: 0 is left, 1 is right.
-    shell({ delay = 0, rise = 1.1, x = 0.5, size = 1, willow = false }) {
+    shell({ delay = 0, rise = 1.1, x = 0.5, size = 1, willow = false, near = Math.random() < 0.45 }) {
       const start = context.currentTime + delay, open = start + rise;
-      play(pick(booms), start, 0.12, x, 1.9);
-      if (Math.random() < 0.35) play(pick(whistles), start + 0.05, 0.07, x, 1.05 / rise);
-      play(pick(booms), open, Math.min(1, 0.62 * size), x, between(0.85, 1.2) / Math.sqrt(size));
-      if (willow || Math.random() < 0.3) play(pick(crackles), open + (willow ? 0.9 : 0.5), 0.2, x, between(0.85, 1.1));
+      play(pick(booms), start, 0.1, x, 1.35);   // the dull thud of the mortar
+      // Some burst close by and some far away, so that single shots stay clear in the thick of it.
+      play(pick(booms), open, near ? Math.min(1, 0.7 * size) : between(0.12, 0.28), x, (near ? between(0.85, 1.15) : between(0.6, 0.8)) / Math.sqrt(size));
+      if (willow || Math.random() < 0.3) play(pick(crackles), open + (willow ? 0.7 : 0.4), 0.3, x, between(0.85, 1.1));
     },
     fadeOut(seconds) {
       const now = context.currentTime;
