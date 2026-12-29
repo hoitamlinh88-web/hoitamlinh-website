@@ -81,6 +81,12 @@
       -webkit-mask: radial-gradient(ellipse 46% 45% at 54% 44%, #000 30%, transparent 100%) no-repeat; mask: radial-gradient(ellipse 46% 45% at 54% 44%, #000 30%, transparent 100%) no-repeat;
     }
     .ceremony-text { position: relative; width: 100%; }
+    /* The countdown, small, in the corner of the ceremony screen */
+    .mini { position: absolute; left: 2.4vw; bottom: 4vh; padding: 1.5vh 1.3vw; border: 1px solid rgba(246, 210, 124, .5); border-radius: 14px; background: rgba(1, 26, 29, .78); }
+    .mini p { margin: 0 0 .9vh; font-size: clamp(11px, 1.7vh, 22px); letter-spacing: .1em; text-transform: uppercase; color: #f6d27c; }
+    .mini div { display: flex; justify-content: center; gap: clamp(10px, 1vw, 22px); }
+    .mini span { font-size: clamp(10px, 1.5vh, 19px); color: #d9e6e2; }
+    .mini b { display: block; font-family: "Segoe UI", Arial, sans-serif; font-weight: 400; font-variant-numeric: tabular-nums; font-size: clamp(22px, 4.2vh, 56px); line-height: 1.1; color: #fff; }
     #ceremony .logo { width: clamp(80px, 15vh, 190px); }
     #ceremony h2 { margin: 1.2vh 0 0; font-weight: bold; font-size: clamp(26px, 7vh, 92px); line-height: 1.14; color: #fff; text-shadow: 0 3px 18px rgba(0, 0, 0, .55); }
     .date { margin: 1.2vh 0 0; font-size: clamp(17px, 3.5vh, 44px); color: #f6d27c; }
@@ -94,6 +100,7 @@
     #ceremony .step span { font-size: clamp(17px, 3.8vh, 50px); }
     #ceremony .step time { display: block; } #ceremony .step i { display: none; }
     .step i { font-style: normal; }
+    @media (max-aspect-ratio: 33/20) { .mini { position: relative; left: auto; bottom: auto; margin-top: 2.4vh; padding: 1vh 2vw; } .mini p { display: none; } }
     @media (max-aspect-ratio: 4/3) { .art.clockface { opacity: .3; } .art.sparks { opacity: .5; } }
     @media (max-width: 600px) {
       .step { width: 100%; padding: 10px 14px; }
@@ -102,7 +109,8 @@
       body.today .stage { padding: 10px 14px; }
       body.today .stage .logo { width: 56px; } body.today h1 { font-size: 26px; } body.today .stage .sub { font-size: 14px; margin-bottom: 14px; }
       body.today .unit { padding: 10px 4px 8px; } body.today .num { font-size: 40px; } body.today .stage .steps { margin-top: 14px; }
-      #ceremony .logo { width: 84px; }
+      #ceremony .logo { width: 72px; } #ceremony .org { display: none; }
+      .mini { margin-top: 14px; padding: 7px 14px; }
       #ceremony h2 { font-size: 6.4vw; } .date { font-size: 4.4vw; }
       .schedule { font-size: 15px; gap: 12px 0; } .schedule dt { padding-right: 10px; font-size: 12.5px; line-height: 1.5; } .schedule dd { padding-left: 10px; }
       .clock { flex-wrap: wrap; }
@@ -144,6 +152,10 @@
       <p class="date">Thứ Năm, ngày 31 tháng 12 năm 2026</p>
       <dl class="schedule" id="schedule"></dl>
       <div class="steps" data-steps></div>
+    </div>
+    <div class="mini" aria-hidden="true">
+      <p>Đếm ngược Giao Thừa</p>
+      <div><span><b data-copy="days"></b>ngày</span><span><b data-copy="hours"></b>giờ</span><span><b data-copy="minutes"></b>phút</span><span><b data-copy="seconds"></b>giây</span></div>
     </div>
   </section>
   <div class="tools">
@@ -189,6 +201,7 @@
       $('hours').textContent = pad(Math.floor(total % 86400 / 3600));
       $('minutes').textContent = pad(Math.floor(total % 3600 / 60));
       $('seconds').textContent = pad(total % 60);
+      document.querySelectorAll('[data-copy]').forEach(copy => { copy.textContent = $(copy.dataset.copy).textContent; });
     }
     tick();
     setInterval(tick, 200);
