@@ -1,8 +1,7 @@
 // Background of countdown-2027.html: a city by the water on New Year's Eve, with fireworks over it.
 // While counting only a small one now and then at the side; the whole sky once `celebrate()` is called.
 // Everything is drawn here, so the page needs no pictures.
-// `onLaunch` is told about each firework of the celebration, so that it can be heard too.
-export function startScene(canvas, onLaunch = () => {}) {
+export function startScene(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const PALETTES = [
@@ -118,9 +117,7 @@ export function startScene(canvas, onLaunch = () => {}) {
       const angle = Math.random() * TAU, z = between(-1, 1), flat = Math.sqrt(1 - z * z), speed = between(0.86, 1.06);
       return [Math.cos(angle) * flat * speed, Math.sin(angle) * flat * speed];
     });
-    const rise = between(1, 1.35);
-    if (party) onLaunch({ delay: Math.max(0, now - performance.now() / 1000), rise, x, size, willow });
-    shells.push({ x: x * W, y: y * H, born: now, rise, willow, color, core, sparks,
+    shells.push({ x: x * W, y: y * H, born: now, rise: between(1, 1.35), willow, color, core, sparks,
       power: (willow ? 330 : 390) * size * unit, drag: willow ? 1.5 : 1.75, fall: (willow ? 62 : 44) * unit, life: willow ? 3.5 : 2.5, lean: between(-28, 28) * unit });
   }
   function drawShell(shell, now) {
