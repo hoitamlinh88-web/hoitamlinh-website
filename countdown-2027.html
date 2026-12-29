@@ -209,7 +209,7 @@
       document.querySelector('.tools').classList.toggle('sound-needed', Boolean(sound) && !ready && !over);
       if (sound && !fading && sinceMidnight() >= SOUND_SECONDS - FADE_SECONDS) { fading = true; sound.fadeOut(FADE_SECONDS); }
     }
-    import('./assets/countdown-sound.js?v=20261229a').then(({ fireworksSound }) => {
+    import('./assets/countdown-sound.js?v=20261229b').then(({ fireworksSound }) => {
       audio = new AudioContext(); sound = fireworksSound(audio);
       audio.addEventListener('statechange', showSoundButton);
       ['pointerdown', 'keydown'].forEach(type => document.addEventListener(type, () => { if (audio.state !== 'running') audio.resume(); }));
@@ -218,7 +218,7 @@
     }).catch(error => console.warn('sound', error));
     $('sound').addEventListener('click', async () => {
       await audio.resume(); showSoundButton();
-      if (sinceMidnight() < 0) [[0, 0.3], [0.5, 0.7], [1.1, 0.5]].forEach(([delay, x], n) => sound.shell({ delay, x, rise: 0.8, size: 1 + n * 0.15, willow: n === 2 }));
+      if (sinceMidnight() < 0) [[0, 0.3], [0.5, 0.7], [1.1, 0.5]].forEach(([delay, x], n) => sound.shell({ delay, x, rise: 0.8, size: 1 + n * 0.15, willow: n === 2, near: true }));
     });
 
     // The ceremony screen and the program of the evening. If this part cannot load, the countdown stays on.
