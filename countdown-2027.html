@@ -41,9 +41,7 @@
     .tools { position: fixed; z-index: 2; right: 16px; bottom: 14px; display: flex; gap: 10px; transition: opacity .4s; }
     .tools a, .tools button { font: 14px "Segoe UI", Arial, sans-serif; color: #fdf6e3; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; padding: 8px 16px; text-decoration: none; cursor: pointer; }
     .tools a:hover, .tools button:hover { background: rgba(255, 255, 255, .2); }
-    body.idle .tools:not(.sound-needed) { opacity: 0; }
-    body.idle .tools.sound-needed > :not(#sound) { visibility: hidden; }
-    .tools.sound-needed #sound { color: #201503; background: #f0c45c; border-color: #ffe7a8; font-weight: 600; }
+    body.idle .tools { opacity: 0; }
     body.idle { cursor: none; }
     /* What is going on now and what comes next, on December 31 */
     .steps { display: flex; justify-content: center; align-items: stretch; flex-wrap: wrap; gap: 1.6vh 2vw; }
@@ -150,14 +148,13 @@
   </section>
   <div class="tools">
     <a href="index.html">← Trang chủ</a>
-    <button type="button" id="sound" hidden>Bật âm thanh</button>
     <button type="button" id="fullscreen">Toàn màn hình</button>
   </div>
   <script type="module">
     // The clock must keep counting even if the background cannot load.
     let scene = null;
-    import('./assets/countdown-scene.js?v=20261229a')
-      .then(({ startScene }) => { scene = startScene($('scene'), firework => { if (soundOn()) sound.shell(firework); }); if (celebrating) scene.celebrate(); })
+    import('./assets/countdown-scene.js?v=20261225b')
+      .then(({ startScene }) => { scene = startScene($('scene')); if (celebrating) scene.celebrate(); })
       .catch(error => console.warn('background', error));
     // Midnight in California: Jan 1, 2027 00:00 PST (UTC-8). Add ?test=15 to the address to try the last seconds.
     // Add ?gio=18:05 to see the page as it will be at that time on December 31.
@@ -195,31 +192,6 @@
     }
     tick();
     setInterval(tick, 200);
-
-    // Two minutes of fireworks sound from midnight on. A browser only lets a page make sound after
-    // somebody has clicked on it once, so the button stays on the screen until that has happened.
-    const SOUND_SECONDS = 120, FADE_SECONDS = 6;
-    let audio = null, sound = null, fading = false;
-    const sinceMidnight = () => (now() - target) / 1000;
-    function soundOn() { return Boolean(sound) && audio.state === 'running' && sinceMidnight() < SOUND_SECONDS; }
-    function showSoundButton() {
-      const over = sinceMidnight() >= SOUND_SECONDS, ready = audio?.state === 'running';
-      $('sound').hidden = !sound || over;
-      $('sound').textContent = ready ? 'Thử âm thanh' : 'Bật âm thanh';
-      document.querySelector('.tools').classList.toggle('sound-needed', Boolean(sound) && !ready && !over);
-      if (sound && !fading && sinceMidnight() >= SOUND_SECONDS - FADE_SECONDS) { fading = true; sound.fadeOut(FADE_SECONDS); }
-    }
-    import('./assets/countdown-sound.js?v=20261229b').then(({ fireworksSound }) => {
-      audio = new AudioContext(); sound = fireworksSound(audio);
-      audio.addEventListener('statechange', showSoundButton);
-      ['pointerdown', 'keydown'].forEach(type => document.addEventListener(type, () => { if (audio.state !== 'running') audio.resume(); }));
-      showSoundButton();
-      setInterval(showSoundButton, 500);
-    }).catch(error => console.warn('sound', error));
-    $('sound').addEventListener('click', async () => {
-      await audio.resume(); showSoundButton();
-      if (sinceMidnight() < 0) [[0, 0.3], [0.5, 0.7], [1.1, 0.5]].forEach(([delay, x], n) => sound.shell({ delay, x, rise: 0.8, size: 1 + n * 0.15, willow: n === 2, near: true }));
-    });
 
     // The ceremony screen and the program of the evening. If this part cannot load, the countdown stays on.
     import('./assets/countdown-program.js?v=20261229a').then(({ PROGRAM, programAt, showsCeremony, waitText }) => {
