@@ -40,7 +40,7 @@ Deno.serve(async req => {
   const { data: members } = await admin.from('members').select('id,phone');
   const member = (members || []).find(row => toE164(row.phone) === phone);
 
-  await admin.from('sms_messages').upsert({
+  const { data: stored, error: storeError } = await admin.from('sms_messages').upsert({
     direction: 'in',
     phone,
     body,
@@ -48,20 +48,22 @@ Deno.serve(async req => {
     member_id: member?.id ?? null,
     provider_message_id: params.get('MessageSid'),
     status: 'received'
-  }, { onConflict: 'provider_message_id', ignoreDuplicates: true });
+  }, { onConflict: 'provider_message_id', ignoreDuplicates: true }).select('id');
+  // Twilio delivered the same text again: it was handled the first time (an order must not run twice).
+  if (!storeError && !stored?.length) return EMPTY_TWIML.clone();
 
   // Keep the Active / Inactive switch in step with STOP / START replies.
   const keyword = body.trim().toUpperCase();
   if (member && STOP_WORDS.has(keyword)) await admin.from('members').update({ sms_opt_in: false }).eq('id', member.id);
   if (member && START_WORDS.has(keyword)) await admin.from('members').update({ sms_opt_in: true }).eq('id', member.id);
 
-  // Weekly menu: replies from the kitchen head or a helper go to menu-bot (it ignores other numbers).
+  // Weekly menu replies and orders by text go to menu-bot (it ignores other numbers).
   const menuKey = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`menu-bot:${SERVICE_KEY}`)))]
     .map(byte => byte.toString(16).padStart(2, '0')).join('');
   const menuCall = fetch(`${SUPABASE_URL}/functions/v1/menu-bot`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-internal-key': menuKey },
-    body: JSON.stringify({ action: 'incoming', phone, body })
+    body: JSON.stringify({ action: 'incoming', phone, body, media: mediaUrls })
   }).then(response => response.text()).catch(() => '');
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime;
