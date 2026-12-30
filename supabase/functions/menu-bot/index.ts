@@ -3,14 +3,15 @@
 //   { action: "remake", date }          (cron token) make that week's image again and resend it.
 //   { action: "incoming", phone, body, media } (twilio-inbox, header x-internal-key) a reply from the head or a helper,
 //     or an order from one of menu_settings.command_phones:
-//       "hỏi menu"                         text the head for the menu right away
+//       "hỏi menu"                         text the head for Saturday's menu right away
+//       "hỏi menu thứ 5" / "... 31/12"     the same for another day (special events on weekdays)
 //       "gửi tin hv, th, tht6: nội dung"   text those member groups (GROUP_CODES), with one picture if attached
 // If the head texts the menu earlier in the week (Mon–Fri, with the word "menu"), no reminder is sent that Friday.
 // Weeks whose Saturday falls within 2 days of a major US holiday are skipped: no reminder at all.
 // The head replies with the dishes, or asks the bot to text a helper ("hỏi cô Tuyết"). Whoever sends the
 // dishes, the bot makes a menu image with OpenAI and texts it (MMS) to the poster, who posts it in the
-// Facebook group. Settings (phones, helpers, hour) live in public.menu_settings; each Friday is a row in
-// public.menu_rounds. Deploy with JWT verification OFF.
+// Facebook group. Settings (phones, helpers, hour) live in public.menu_settings; each meal is a row in
+// public.menu_rounds, keyed by the day BEFORE the meal (Friday for the usual Saturday meal). Deploy with JWT verification OFF.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -56,14 +57,22 @@ function laNow(at = new Date()) {
     .formatToParts(at).map(part => [part.type, part.value]));
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), weekday: parts.weekday as string };
 }
-// The meal is on Saturday: the round is keyed by Friday, the menu shows the next day.
-const saturdayOf = (friday: string) => { const day = new Date(`${friday}T12:00:00Z`); day.setUTCDate(day.getUTCDate() + 1); return day.toISOString().slice(0, 10); };
+// A round is keyed by the day before the meal (menu_date): Friday for the usual Saturday meal.
+const addDays = (isoDate: string, days: number) => new Date(Date.parse(`${isoDate}T12:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
+const mealOf = (menuDate: string) => addDays(menuDate, 1);
 const shortDate = (isoDate: string) => { const [, m, d] = isoDate.split('-'); return `${Number(d)}/${Number(m)}`; };
 // Names are stored the way the bot calls people: "chị Phương", "cô Tuyết". "chị Phương" -> pronoun "chị", "Chị Phương".
 const pronoun = (call: string) => (call.trim().split(/\s+/)[0] || 'anh chị').toLowerCase();
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const showDate = (isoDate: string) => { const [y, m, d] = isoDate.split('-'); return `${Number(d)}/${Number(m)}/${y}`; };
 const dayName = (isoDate: string) => ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][new Date(`${isoDate}T12:00:00Z`).getUTCDay()];
+
+// "thứ Năm này (31/12)", "hôm nay, thứ Năm (31/12)", "thứ Năm ngày 14/1".
+const dayLabel = (isoDate: string) => dayName(isoDate).replace(/^./, letter => letter.toLowerCase());
+function mealDay(isoDate: string, today = laNow().date) {
+  if (isoDate === today) return `hôm nay, ${dayLabel(isoDate)} (${shortDate(isoDate)})`;
+  return isoDate < addDays(today, 7) ? `${dayLabel(isoDate)} này (${shortDate(isoDate)})` : `${dayLabel(isoDate)} ngày ${shortDate(isoDate)}`;
+}
 
 async function sms(to: string, body: string, mediaUrl: string | null = null) {
   const form = new URLSearchParams({ MessagingServiceSid: TWILIO_SERVICE, To: to, Body: body, SendAsMms: 'true' });
@@ -123,12 +132,13 @@ async function remind(force: boolean) {
   if (!config) return { skipped: 'chưa có menu_settings' };
   const now = laNow();
   if (!force && (now.weekday !== 'Fri' || now.hour !== config.remind_hour)) return { skipped: `không phải ${config.remind_hour}h sáng thứ Sáu (${now.weekday} ${now.hour}h)` };
-  const holiday = holidayNear(saturdayOf(now.date));
+  const holiday = holidayNear(mealOf(now.date));
   if (holiday && !force) return { skipped: `tuần lễ ${holiday}, không nhắc` };
   const { data: existing } = await admin.from('menu_rounds').select('*').eq('menu_date', now.date).maybeSingle();
   // Asked on an earlier day ("hỏi menu") and still no answer: ask once more this morning.
   if (existing && ['waiting_head', 'waiting_helper'].includes(existing.status) && laNow(new Date(existing.created_at)).date < now.date) {
     await askMenu(existing.asked_name, existing.asked_phone, now.date);
+    await update(existing.id, {}); // the latest question again
     return { reminded: existing.asked_phone, date: now.date, again: true };
   }
   if (existing) return { skipped: 'đã nhắc hôm nay', status: existing.status };
@@ -137,7 +147,7 @@ async function remind(force: boolean) {
   const names = config.helpers.map(helper => `"hỏi ${helper.name}"`).join(', ');
   try {
     const head = config.head_name, you = pronoun(head);
-    await sms(config.head_phone, `Hội Tâm Linh: ${capital(head)} ơi, thứ Bảy này (${shortDate(saturdayOf(now.date))}) Hội mình đãi món gì vậy ${you}? ${capital(you)} nhắn giúp em menu nha, nhóm nào nấu thì ghi luôn giúp em nha 🥰${names ? ` Nếu ${you} bận, ${you} nhắn ${names} để em hỏi giùm nha.` : ''} (Lần sau ${you} nhắn sớm, bắt đầu bằng chữ "Menu", thì em không nhắc nữa nha.)`);
+    await sms(config.head_phone, `Hội Tâm Linh: ${capital(head)} ơi, thứ Bảy này (${shortDate(mealOf(now.date))}) Hội mình đãi món gì vậy ${you}? ${capital(you)} nhắn giúp em menu nha, nhóm nào nấu thì ghi luôn giúp em nha 🥰${names ? ` Nếu ${you} bận, ${you} nhắn ${names} để em hỏi giùm nha.` : ''} (Lần sau ${you} nhắn sớm, bắt đầu bằng chữ "Menu", thì em không nhắc nữa nha.)`);
   } catch (sendError) {
     await update(round.id, { status: 'failed', error: String(sendError) });
     return { error: String(sendError) };
@@ -146,9 +156,9 @@ async function remind(force: boolean) {
 }
 
 // --- Orders by text (command_phones)
-const askMenu = (name: string, phone: string, friday: string) => {
+const askMenu = (name: string, phone: string, menuDate: string) => {
   const you = pronoun(name);
-  return sms(phone, `Hội Tâm Linh: ${capital(name)} ơi, thứ Bảy này (${shortDate(saturdayOf(friday))}) Hội mình đãi món gì vậy ${you}? ${capital(you)} nhắn giúp em menu nha, nhóm nào nấu thì ghi luôn giúp em nha 🥰`);
+  return sms(phone, `Hội Tâm Linh: ${capital(name)} ơi, ${mealDay(mealOf(menuDate))} Hội mình đãi món gì vậy ${you}? ${capital(you)} nhắn giúp em menu nha, nhóm nào nấu thì ghi luôn giúp em nha 🥰`);
 };
 
 // --- commands start (no Deno APIs, so it can be tested with node)
@@ -191,11 +201,43 @@ function parseBlast(raw: string): { codes: string[]; content: string; error?: st
   return { codes, content: rest.replace(/^\s*[:.\-–—]?\s*/, '').trim() };
 }
 
-// "hỏi menu", "menu", "menu tuần này", "tuần này menu gì?"; not "cảm ơn, menu đẹp quá".
-function asksForMenu(raw: string) {
+// The meal day a text names. weekdays: "thứ 5", "thứ năm", "t5", "chủ nhật" (+ "tuần sau"). Orders may also
+// say "hôm nay", "ngày mai" or a date "31/12" (day/month); a reply may not, since "1/2 con gà" is no date.
+const WEEKDAYS: Record<string, number> = { hai: 1, ba: 2, tu: 3, nam: 4, sau: 5, bay: 6 };
+const DAY_RE = /\b(?:ngay )?(?:thu (hai|ba|tu|nam|sau|bay|[2-7])|t([2-7])|(chu nhat|cn))\b(?: (tuan sau|tuan toi|tuan nay|nay))?/g;
+const DATE_RE = /\b(?:ngay )?(\d{1,2}) ?(?:\/|thang) ?(\d{1,2})(?:[/ ](?:nam )?(\d{4}))?\b/;
+const NEAR_RE = /\b(hom nay|(?:ngay )?mai)\b/;
+function daysNamed(raw: string, today: string, order = false): string[] {
   const text = plain(raw);
+  if (order) {
+    const date = text.match(DATE_RE);
+    if (date) {
+      let [day, month] = [Number(date[1]), Number(date[2])];
+      if (month > 12) [day, month] = [month, day]; // 12/31
+      const make = (year: number) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      let iso = make(Number(date[3] || today.slice(0, 4)));
+      if (!date[3] && iso < today) iso = make(Number(today.slice(0, 4)) + 1);
+      const real = !Number.isNaN(Date.parse(`${iso}T12:00:00Z`)) && addDays(iso, 0) === iso;
+      return [real && iso >= today ? iso : 'sai'];
+    }
+    const near = text.match(NEAR_RE);
+    if (near) return [near[1] === 'hom nay' ? today : addDays(today, 1)];
+  }
+  const now = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const days = [...text.matchAll(DAY_RE)].map(match => {
+    const weekday = match[3] ? 0 : match[2] ? Number(match[2]) - 1 : WEEKDAYS[match[1]] ?? Number(match[1]) - 1;
+    // "tuần sau": the week that starts next Monday (Sunday is its last day).
+    if (/sau|toi/.test(match[4] || '')) return addDays(today, 7 - ((now + 6) % 7) + ((weekday + 6) % 7));
+    return addDays(today, (weekday - now + 7) % 7);
+  });
+  return [...new Set(days)];
+}
+
+// "hỏi menu", "menu", "menu tuần này", "menu thứ 5", "tuần này menu gì?"; not "cảm ơn, menu đẹp quá".
+function asksForMenu(raw: string) {
+  const text = plain(raw).replace(DATE_RE, ' ').replace(DAY_RE, ' ').replace(NEAR_RE, ' ').replace(/\s+/g, ' ').trim();
   if (text.length > 60 || /\n/.test(raw.trim()) || !/\b(menu|thuc don)\b/.test(text)) return false;
-  return /\b(hoi|xin|nhac)\b.*\b(menu|thuc don)\b/.test(text) || /^(menu|thuc don)( (tuan nay|thu bay|thu 7)( nay)?)?[ .!?]*$/.test(text) || /\b(menu|thuc don)\b.*(\b(gi|chua|nao)\b|\?)/.test(text);
+  return /\b(hoi|xin|nhac)\b.*\b(menu|thuc don)\b/.test(text) || /^(menu|thuc don)( tuan nay)?[ .!?]*$/.test(text) || /\b(menu|thuc don)\b.*(\b(gi|chua|nao)\b|\?)/.test(text);
 }
 
 // "Dạ", "ok em", "cảm ơn em", "để chị hỏi" while a menu is awaited: chat, not a menu.
@@ -215,32 +257,38 @@ const background = async (work: Promise<any>, answer: unknown) => {
   return await work;
 };
 
-async function askNow(boss: string, config: Settings) {
+async function askNow(boss: string, text: string, config: Settings) {
   const today = laNow().date;
-  const { data: open } = await openRound();
-  const friday = open?.menu_date ?? upcomingFriday(today);
-  const day = shortDate(saturdayOf(friday));
-  const { data: round } = open ? { data: open } : await admin.from('menu_rounds').select('*').eq('menu_date', friday).maybeSingle();
-  if (round?.status === 'making') { await sms(boss, `Hội Tâm Linh: Dạ menu thứ Bảy ${day} đã có, hình đang được làm ạ.`); return { skipped: 'đang làm' }; }
-  if (round?.menu_text) { await sms(boss, `Hội Tâm Linh: Dạ menu thứ Bảy ${day} đã có rồi ạ (${round.menu_from} gửi):\n${round.menu_text}`, round.image_url || null); return { skipped: 'đã có menu' }; }
+  const open = await openRounds();
+  const [named] = daysNamed(text, today, true);
+  if (named === 'sai') { await sms(boss, 'Hội Tâm Linh: Dạ em chưa hiểu ngày này nên CHƯA hỏi menu. Mẫu: "hỏi menu thứ 5" hoặc "hỏi menu 31/12" (ngày/tháng).'); return { refused: 'ngày sai' }; }
+  // No day named: the coming Saturday (on a Saturday still waiting for its menu, today).
+  const yesterday = addDays(today, -1);
+  const waitingToday = laNow().weekday === 'Sat' && open.some(item => item.menu_date === yesterday);
+  const menuDate = named ? addDays(named, -1) : waitingToday ? yesterday : upcomingFriday(today);
+  const day = `${dayLabel(mealOf(menuDate))} ${shortDate(mealOf(menuDate))}`;
+  const { data: round } = await admin.from('menu_rounds').select('*').eq('menu_date', menuDate).maybeSingle();
+  if (round?.status === 'making') { await sms(boss, `Hội Tâm Linh: Dạ menu ${day} đã có, hình đang được làm ạ.`); return { skipped: 'đang làm' }; }
+  if (round?.menu_text) { await sms(boss, `Hội Tâm Linh: Dạ menu ${day} đã có rồi ạ (${round.menu_from} gửi):\n${round.menu_text}`, round.image_url || null); return { skipped: 'đã có menu' }; }
   const name = round?.status === 'waiting_helper' ? round.asked_name : config.head_name;
   const phone = round?.status === 'waiting_helper' ? round.asked_phone : config.head_phone;
   let id = round?.id;
   if (!round) {
-    const { data, error } = await admin.from('menu_rounds').insert({ menu_date: friday, status: 'waiting_head', asked_name: name, asked_phone: phone }).select('id').single();
+    const { data, error } = await admin.from('menu_rounds').insert({ menu_date: menuDate, status: 'waiting_head', asked_name: name, asked_phone: phone }).select('id').single();
     if (error) return { skipped: error.message };
     id = data.id;
   }
   try {
-    await askMenu(name, phone, friday);
-    if (round?.status === 'failed') await update(id, { status: 'waiting_head', asked_name: name, asked_phone: phone, error: null });
+    await askMenu(name, phone, menuDate);
+    // Also marks this as the latest question, so an answer that names no day goes here.
+    await update(id, { status: round?.status === 'waiting_helper' ? 'waiting_helper' : 'waiting_head', asked_name: name, asked_phone: phone, error: null });
   } catch (sendError) {
     await update(id, { status: 'failed', error: String(sendError) });
     await sms(boss, `Hội Tâm Linh: Dạ em nhắn ${name} bị lỗi: ${String(sendError).slice(0, 150)}`);
     return { error: String(sendError) };
   }
-  await sms(boss, `Hội Tâm Linh: Dạ em nhắn hỏi ${name} menu thứ Bảy ${day} rồi ạ. Có menu em làm hình gửi liền.`);
-  return { asked: name, friday };
+  await sms(boss, `Hội Tâm Linh: Dạ em nhắn hỏi ${name} menu ${day} rồi ạ. Có menu em làm hình gửi liền.`);
+  return { asked: name, meal: mealOf(menuDate) };
 }
 
 // Copies a picture attached to the order into message-media (Twilio's own link is private).
@@ -331,11 +379,11 @@ function helperAsked(body: string, helpers: Helper[]): Helper | null {
   return null;
 }
 
-// The menu still being waited for: this Friday's round, or yesterday's (the meal is on Saturday).
-function openRound() {
-  const yesterday = laNow(new Date(Date.now() - 86400_000)).date;
-  return admin.from('menu_rounds').select('*').in('status', ['waiting_head', 'waiting_helper'])
-    .gte('menu_date', yesterday).order('menu_date').limit(1).maybeSingle();
+// Menus still being waited for (meal today or later), latest question first.
+async function openRounds(): Promise<Round[]> {
+  const { data } = await admin.from('menu_rounds').select('*').in('status', ['waiting_head', 'waiting_helper'])
+    .gte('menu_date', addDays(laNow().date, -1)).order('updated_at', { ascending: false });
+  return data || [];
 }
 
 async function incoming(phoneRaw: string, body: string, media: string[] = []) {
@@ -347,17 +395,29 @@ async function incoming(phoneRaw: string, body: string, media: string[] = []) {
   if (config.command_phones.includes(phone)) {
     const order = parseBlast(text);
     if (order) return await background(blast(phone, order, media), { blast: order.codes });
-    if (asksForMenu(text)) return await askNow(phone, config);
+    if (asksForMenu(text)) return await askNow(phone, text, config);
   }
   const isHead = phone === config.head_phone;
   const helper = config.helpers.find(item => item.phone === phone);
   if (!isHead && !helper) return { skipped: 'không phải số trong danh sách menu' };
 
-  const { data: round } = await openRound();
+  const open = (await openRounds()).filter(item => isHead || (item.status === 'waiting_helper' && item.asked_phone === phone));
+  const days = daysNamed(text, laNow().date);
+  // A question from days ago (a special day still far off): a plain text is chat unless it looks like a menu.
+  const old = open.length > 0 && Date.parse(open[0].updated_at) < Date.now() - 36 * 3600_000;
+  if (old && !days.length && !looksLikeMenu(text, true) && !(isHead && helperAsked(text, config.helpers))) return { skipped: 'hỏi đã lâu, tin này không giống menu' };
+  const isMenu = open.length ? !isChat(text) : isHead && looksLikeMenu(text, false);
+  if (days.length > 1 && isMenu && !(isHead && helperAsked(text, config.helpers))) {
+    await sms(phone, `Hội Tâm Linh: Dạ ${pronoun(isHead ? config.head_name : helper!.name)} nhắn menu mỗi ngày một tin riêng giúp em nha, để em khỏi lộn ngày ạ 🥰`);
+    return { skipped: 'nhiều ngày trong một tin' };
+  }
+  // The round for the day the text names, else the latest question.
+  const sameDay = (item: Round) => dayName(mealOf(item.menu_date)) === dayName(days[0]);
+  const round = days.length ? open.find(item => mealOf(item.menu_date) === days[0]) ?? open.find(sameDay) : open[0];
   if (!round) {
     // The head sent this week's menu before the Friday reminder: start Friday's round now, so the
     // reminder sees it and stays quiet.
-    if (isHead && !helperAsked(text, config.helpers)) return await earlyMenu(phone, text, config);
+    if (isHead && !helperAsked(text, config.helpers)) return await earlyMenu(phone, text, config, days[0], open.length > 0);
     return { skipped: 'không có đợt menu nào đang chờ' };
   }
 
@@ -365,13 +425,11 @@ async function incoming(phoneRaw: string, body: string, media: string[] = []) {
     const asked = helperAsked(text, config.helpers);
     if (asked) {
       const them = pronoun(asked.name);
-      await sms(asked.phone, `Hội Tâm Linh: ${capital(asked.name)} ơi, thứ Bảy này (${shortDate(saturdayOf(round.menu_date))}) Hội mình đãi món gì vậy ${them}? ${capital(config.head_name)} nhờ em hỏi ${them} menu tuần này 😊 ${capital(them)} nhắn lại giúp em các món, nhóm nào nấu thì ghi luôn giúp em nha. Em cảm ơn ${them} nhiều!`);
+      await sms(asked.phone, `Hội Tâm Linh: ${capital(asked.name)} ơi, ${mealDay(mealOf(round.menu_date))} Hội mình đãi món gì vậy ${them}? ${capital(config.head_name)} nhờ em hỏi ${them} menu 😊 ${capital(them)} nhắn lại giúp em các món, nhóm nào nấu thì ghi luôn giúp em nha. Em cảm ơn ${them} nhiều!`);
       await update(round.id, { status: 'waiting_helper', asked_name: asked.name, asked_phone: asked.phone });
       await sms(phone, `Hội Tâm Linh: Dạ em nhắn hỏi ${asked.name} rồi nha ${pronoun(config.head_name)} 😊`);
       return { asked: asked.name };
     }
-  } else if (round.status !== 'waiting_helper' || round.asked_phone !== phone) {
-    return { skipped: 'người này chưa được nhờ' };
   }
 
   if (isChat(text)) return { skipped: 'tin trò chuyện, chưa phải menu' };
@@ -381,7 +439,7 @@ async function incoming(phoneRaw: string, body: string, media: string[] = []) {
     .eq('id', round.id).in('status', ['waiting_head', 'waiting_helper']).select('id');
   if (!claimed?.length) return { skipped: 'menu đang được làm' };
   const sender = pronoun(isHead ? config.head_name : helper!.name);
-  await sms(phone, `Hội Tâm Linh: Dạ em cảm ơn ${sender} nhiều nha 🥰 Em nhận được menu rồi, hình menu đang được làm ạ.`).catch(() => {});
+  await sms(phone, `Hội Tâm Linh: Dạ em cảm ơn ${sender} nhiều nha 🥰 Em nhận được menu ${dayLabel(mealOf(round.menu_date))} ${shortDate(mealOf(round.menu_date))} rồi, hình menu đang được làm ạ.`).catch(() => {});
   // The image takes up to a minute: answer now, keep working in the background.
   const work = makeMenu({ ...round, menu_text: text, menu_from: isHead ? config.head_name : helper!.name }, config);
   // deno-lint-ignore no-explicit-any
@@ -403,17 +461,19 @@ function looksLikeMenu(text: string, isFriday: boolean) {
   if (/(^|[^a-z])(menu|thuc don)([^a-z]|$)/.test(words)) return true;
   return isFriday && (/\n/.test(text.trim()) || (text.match(/,/g) || []).length >= 2);
 }
-async function earlyMenu(phone: string, text: string, config: Settings) {
+// meal = the day the text names (default: the coming Saturday).
+async function earlyMenu(phone: string, text: string, config: Settings, meal?: string, asked = false) {
   const now = laNow();
-  if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(now.weekday)) return { skipped: 'cuối tuần, chưa nhận menu sớm' };
-  if (!looksLikeMenu(text, now.weekday === 'Fri')) return { skipped: 'không giống tin menu' };
-  const friday = upcomingFriday(now.date);
+  if (!meal && !['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(now.weekday)) return { skipped: 'cuối tuần, chưa nhận menu sớm' };
+  if (!looksLikeMenu(text, asked || now.weekday === 'Fri')) return { skipped: 'không giống tin menu' };
+  const friday = meal ? addDays(meal, -1) : upcomingFriday(now.date);
+  const usual = new Date(`${friday}T12:00:00Z`).getUTCDay() === 5;
   const { data: existing } = await admin.from('menu_rounds').select('id,status').eq('menu_date', friday).maybeSingle();
-  if (existing) return { skipped: 'menu thứ Sáu này đã có', status: existing.status };
+  if (existing) return { skipped: 'menu ngày này đã có', status: existing.status };
   const { data: round, error } = await admin.from('menu_rounds').insert({ menu_date: friday, status: 'making', asked_name: config.head_name, asked_phone: phone, menu_from: config.head_name, menu_text: text }).select('*').single();
   if (error) return { skipped: error.message };
   const you = pronoun(config.head_name);
-  await sms(phone, `Hội Tâm Linh: Dạ em cảm ơn ${you} nhiều nha 🥰 Em nhận được menu thứ Bảy ${shortDate(saturdayOf(friday))} rồi, hình menu đang được làm. Sáng thứ Sáu em sẽ không nhắn nhắc ${you} nữa ạ.`).catch(() => {});
+  await sms(phone, `Hội Tâm Linh: Dạ em cảm ơn ${you} nhiều nha 🥰 Em nhận được menu ${dayLabel(mealOf(friday))} ${shortDate(mealOf(friday))} rồi, hình menu đang được làm${usual ? `. Sáng thứ Sáu em sẽ không nhắn nhắc ${you} nữa` : ''} ạ.`).catch(() => {});
   const work = makeMenu(round, config);
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime;
@@ -434,7 +494,7 @@ async function readMenu(text: string): Promise<Menu> {
   const fallback = { dishes: lines.filter(line => !/^nh[oó]m\b/i.test(line)), group: cleanGroup(text.match(GROUP_RE)?.[0] || '') };
   if (!OPENAI_KEY) return fallback;
   const rules = `Bạn nhận tin nhắn trả lời "tuần này Hội đãi món gì" cho bữa ăn của Hội Tâm Linh. Trả về JSON {"dishes": [...], "group": "..."}.
-dishes: danh sách tên món, giữ đúng tên như người gửi viết (chỉ sửa chữ hoa đầu dòng và dấu tiếng Việt nếu thiếu rõ ràng); bỏ lời chào, cảm ơn, câu không phải tên món; không thêm món, không thêm giá.
+dishes: danh sách tên món, giữ đúng tên như người gửi viết (chỉ sửa chữ hoa đầu dòng và dấu tiếng Việt nếu thiếu rõ ràng); bỏ lời chào, cảm ơn, thứ/ngày, câu không phải tên món; không thêm món, không thêm giá.
 group: nếu tin nhắn nói nhóm nào nấu/phụ trách (ví dụ "nhóm 3 nấu", "nhóm cô Tuyết lo") thì ghi tên nhóm có chữ "Nhóm" ở đầu, ví dụ "Nhóm 3", "Nhóm cô Tuyết"; không có thì để "".`;
   for (const model of TEXT_MODELS) {
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -500,13 +560,13 @@ async function makeImage(prompt: string): Promise<Uint8Array> {
 
 async function makeMenu(round: Round, config: Settings) {
   const { dishes, group } = await readMenu(round.menu_text);
-  const saturday = saturdayOf(round.menu_date);
+  const meal = mealOf(round.menu_date);
   const listText = dishes.map(dish => `- ${dish}`).join('\n');
-  const heading = `Menu ${dayName(saturday)} ${showDate(saturday)} (${round.menu_from} gửi):\n${listText}${group ? `\n${group} phụ trách` : ''}`;
+  const heading = `Menu ${dayName(meal)} ${showDate(meal)} (${round.menu_from} gửi):\n${listText}${group ? `\n${group} phụ trách` : ''}`;
   try {
     if (!OPENAI_KEY) throw new Error('chưa cài OPENAI_API_KEY');
-    const image = await makeImage(menuPrompt(dishes, saturday, group));
-    const path = `menu/${saturday}-${Date.now()}.png`;
+    const image = await makeImage(menuPrompt(dishes, meal, group));
+    const path = `menu/${meal}-${Date.now()}.png`;
     const type = image[0] === 0xff ? 'image/jpeg' : image[0] === 0x52 ? 'image/webp' : 'image/png';
     const { error: uploadError } = await admin.storage.from('message-media').upload(path, image, { contentType: type, upsert: true });
     if (uploadError) throw new Error(uploadError.message);
@@ -535,7 +595,7 @@ Deno.serve(async req => {
   if (!internal && !cron) return new Response('Forbidden', { status: 403 });
 
   if (payload.action === 'remind') return ok(await remind(Boolean(payload.force)));
-  // Make a week's image again from the menu already received and send it to the poster: { action: "remake", date: "YYYY-MM-DD" (the Friday) }.
+  // Make a week's image again from the menu already received and send it to the poster: { action: "remake", date: "YYYY-MM-DD" (the day before the meal) }.
   if (payload.action === 'remake') {
     const config = await settings();
     const { data: round } = await admin.from('menu_rounds').select('*').eq('menu_date', String(payload.date || '')).maybeSingle();
