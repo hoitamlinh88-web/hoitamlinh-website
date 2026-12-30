@@ -1,7 +1,10 @@
 // Weekly menu by text message.
 //   { action: "remind", force? }       (cron, header x-cron-token) Friday morning: text the head for today's menu.
 //   { action: "remake", date }          (cron token) make that week's image again and resend it.
-//   { action: "incoming", phone, body } (twilio-inbox, header x-internal-key) a reply from the head or a helper.
+//   { action: "incoming", phone, body, media } (twilio-inbox, header x-internal-key) a reply from the head or a helper,
+//     or an order from one of menu_settings.command_phones:
+//       "hỏi menu"                         text the head for the menu right away
+//       "gửi tin hv, th, tht6: nội dung"   text those member groups (GROUP_CODES), with one picture if attached
 // If the head texts the menu earlier in the week (Mon–Fri, with the word "menu"), no reminder is sent that Friday.
 // Weeks whose Saturday falls within 2 days of a major US holiday are skipped: no reminder at all.
 // The head replies with the dishes, or asks the bot to text a helper ("hỏi cô Tuyết"). Whoever sends the
@@ -29,7 +32,7 @@ const admin = createClient(SUPABASE_URL, SERVICE_KEY);
 const ok = (body: unknown = { ok: true }) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
 
 type Helper = { name: string; keys: string[]; phone: string };
-type Settings = { enabled: boolean; remind_hour: number; head_name: string; head_phone: string; poster_phone: string; helpers: Helper[] };
+type Settings = { enabled: boolean; remind_hour: number; head_name: string; head_phone: string; poster_phone: string; helpers: Helper[]; command_phones: string[] };
 // deno-lint-ignore no-explicit-any
 type Round = any;
 
@@ -48,9 +51,9 @@ function toE164(raw: string): string | null {
   return null;
 }
 
-function laNow() {
+function laNow(at = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' })
-    .formatToParts(new Date()).map(part => [part.type, part.value]));
+    .formatToParts(at).map(part => [part.type, part.value]));
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), weekday: parts.weekday as string };
 }
 // The meal is on Saturday: the round is keyed by Friday, the menu shows the next day.
@@ -82,6 +85,7 @@ async function settings(): Promise<Settings | null> {
   data.head_phone = toE164(data.head_phone) ?? data.head_phone;
   data.poster_phone = toE164(data.poster_phone) ?? data.poster_phone;
   data.helpers = (data.helpers || []).map((helper: Helper) => ({ ...helper, phone: toE164(helper.phone) ?? helper.phone, keys: (helper.keys || []).map(plain) }));
+  data.command_phones = (data.command_phones || []).map((phone: string) => toE164(phone) ?? phone);
   return data as Settings;
 }
 
@@ -121,7 +125,12 @@ async function remind(force: boolean) {
   if (!force && (now.weekday !== 'Fri' || now.hour !== config.remind_hour)) return { skipped: `không phải ${config.remind_hour}h sáng thứ Sáu (${now.weekday} ${now.hour}h)` };
   const holiday = holidayNear(saturdayOf(now.date));
   if (holiday && !force) return { skipped: `tuần lễ ${holiday}, không nhắc` };
-  const { data: existing } = await admin.from('menu_rounds').select('id,status').eq('menu_date', now.date).maybeSingle();
+  const { data: existing } = await admin.from('menu_rounds').select('*').eq('menu_date', now.date).maybeSingle();
+  // Asked on an earlier day ("hỏi menu") and still no answer: ask once more this morning.
+  if (existing && ['waiting_head', 'waiting_helper'].includes(existing.status) && laNow(new Date(existing.created_at)).date < now.date) {
+    await askMenu(existing.asked_name, existing.asked_phone, now.date);
+    return { reminded: existing.asked_phone, date: now.date, again: true };
+  }
   if (existing) return { skipped: 'đã nhắc hôm nay', status: existing.status };
   const { data: round, error } = await admin.from('menu_rounds').insert({ menu_date: now.date, status: 'waiting_head', asked_name: config.head_name, asked_phone: config.head_phone }).select('id').single();
   if (error) return { skipped: error.message }; // another run created it first
@@ -134,6 +143,179 @@ async function remind(force: boolean) {
     return { error: String(sendError) };
   }
   return { reminded: config.head_phone, date: now.date };
+}
+
+// --- Orders by text (command_phones)
+const askMenu = (name: string, phone: string, friday: string) => {
+  const you = pronoun(name);
+  return sms(phone, `Hội Tâm Linh: ${capital(name)} ơi, thứ Bảy này (${shortDate(saturdayOf(friday))}) Hội mình đãi món gì vậy ${you}? ${capital(you)} nhắn giúp em menu nha, nhóm nào nấu thì ghi luôn giúp em nha 🥰`);
+};
+
+// --- commands start (no Deno APIs, so it can be tested with node)
+const GROUP_CODES: Record<string, string> = { hv: 'Hội viên', th: 'Thân Hữu', tht6: 'Thân hữu thứ 6' };
+const BLAST_HELP = 'Mẫu: "Gửi tin hv: nội dung". hv = Hội viên, th = Thân Hữu, tht6 = Thân hữu thứ 6. Gửi nhiều nhóm: "Gửi tin hv, th: nội dung".';
+
+// "Gửi tin hv, th: nội dung" -> { codes: ['hv', 'th'], content }. null = not this order.
+function parseBlast(raw: string): { codes: string[]; content: string; error?: string } | null {
+  const text = raw.normalize('NFC').trim();
+  const start = text.match(/^(\S+)\s+(tin)(?![\p{L}\p{N}])/iu);
+  if (!start || !['gui', 'goi'].includes(plain(start[1]))) return null;
+  let rest = text.slice(start[0].length).replace(/^\s+nh[ắa]n(?![\p{L}\p{N}])/iu, '').replace(/^\s+cho(?![\p{L}\p{N}])/iu, '').replace(/^[\s:]+/, '');
+  const codes: string[] = [];
+  const takeCode = () => {
+    const word = rest.match(/^(th\s?t?\s?6|hv|th)(?![\p{L}\p{N}])/iu);
+    if (!word) return false;
+    const code = /6$/.test(word[1]) ? 'tht6' : word[1].toLowerCase();
+    if (codes.includes(code)) return false;
+    codes.push(code);
+    rest = rest.slice(word[0].length);
+    return true;
+  };
+  if (!takeCode()) return { codes, content: '', error: 'chưa thấy tên nhóm' };
+  while (true) {
+    const comma = rest.match(/^\s*(?:[,+&/]|và(?=\s))\s*/iu);
+    if (comma) {
+      rest = rest.slice(comma[0].length);
+      if (takeCode()) continue;
+      // "hv, abc: ..." names a group that does not exist: do not guess.
+      const unknown = rest.match(/^([\p{L}\p{N}]{1,6}(?:\s?\d)?)\s*(?=[,:+&/\n])/iu);
+      if (unknown) return { codes, content: '', error: `không có nhóm "${unknown[1]}"` };
+      break;
+    }
+    const space = rest.match(/^[ \t]+/);
+    if (!space) break;
+    const before = rest;
+    rest = rest.slice(space[0].length);
+    if (!takeCode()) { rest = before; break; }
+  }
+  return { codes, content: rest.replace(/^\s*[:.\-–—]?\s*/, '').trim() };
+}
+
+// "hỏi menu", "menu", "menu tuần này", "tuần này menu gì?"; not "cảm ơn, menu đẹp quá".
+function asksForMenu(raw: string) {
+  const text = plain(raw);
+  if (text.length > 60 || /\n/.test(raw.trim()) || !/\b(menu|thuc don)\b/.test(text)) return false;
+  return /\b(hoi|xin|nhac)\b.*\b(menu|thuc don)\b/.test(text) || /^(menu|thuc don)( (tuan nay|thu bay|thu 7)( nay)?)?[ .!?]*$/.test(text) || /\b(menu|thuc don)\b.*(\b(gi|chua|nao)\b|\?)/.test(text);
+}
+
+// "Dạ", "ok em", "cảm ơn em", "để chị hỏi" while a menu is awaited: chat, not a menu.
+function isChat(raw: string) {
+  const text = plain(raw).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\n/.test(raw.trim()) || text.length > 60) return false;
+  return !text || /^(da|ok|oke|okay|uh|um|vang|roi|nha|em|thanks|thank you|cam on|nhieu| )+$/.test(text)
+    || /^((da|ok|oke|okay|uh|um|vang|em) )*(cam on|thank|de (chi|co|em|anh)|doi|cho (chi|co) (ti|chut|xiu|hoi)|(chi|co) (se|chua|khong)|chua (biet|co))\b/.test(text);
+}
+// --- commands end
+
+// deno-lint-ignore no-explicit-any
+const background = async (work: Promise<any>, answer: unknown) => {
+  // deno-lint-ignore no-explicit-any
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (runtime?.waitUntil) { runtime.waitUntil(work); return answer; }
+  return await work;
+};
+
+async function askNow(boss: string, config: Settings) {
+  const today = laNow().date;
+  const { data: open } = await openRound();
+  const friday = open?.menu_date ?? upcomingFriday(today);
+  const day = shortDate(saturdayOf(friday));
+  const { data: round } = open ? { data: open } : await admin.from('menu_rounds').select('*').eq('menu_date', friday).maybeSingle();
+  if (round?.status === 'making') { await sms(boss, `Hội Tâm Linh: Dạ menu thứ Bảy ${day} đã có, hình đang được làm ạ.`); return { skipped: 'đang làm' }; }
+  if (round?.menu_text) { await sms(boss, `Hội Tâm Linh: Dạ menu thứ Bảy ${day} đã có rồi ạ (${round.menu_from} gửi):\n${round.menu_text}`, round.image_url || null); return { skipped: 'đã có menu' }; }
+  const name = round?.status === 'waiting_helper' ? round.asked_name : config.head_name;
+  const phone = round?.status === 'waiting_helper' ? round.asked_phone : config.head_phone;
+  let id = round?.id;
+  if (!round) {
+    const { data, error } = await admin.from('menu_rounds').insert({ menu_date: friday, status: 'waiting_head', asked_name: name, asked_phone: phone }).select('id').single();
+    if (error) return { skipped: error.message };
+    id = data.id;
+  }
+  try {
+    await askMenu(name, phone, friday);
+    if (round?.status === 'failed') await update(id, { status: 'waiting_head', asked_name: name, asked_phone: phone, error: null });
+  } catch (sendError) {
+    await update(id, { status: 'failed', error: String(sendError) });
+    await sms(boss, `Hội Tâm Linh: Dạ em nhắn ${name} bị lỗi: ${String(sendError).slice(0, 150)}`);
+    return { error: String(sendError) };
+  }
+  await sms(boss, `Hội Tâm Linh: Dạ em nhắn hỏi ${name} menu thứ Bảy ${day} rồi ạ. Có menu em làm hình gửi liền.`);
+  return { asked: name, friday };
+}
+
+// Copies a picture attached to the order into message-media (Twilio's own link is private).
+async function copyPicture(url: string) {
+  const response = await fetch(url, { headers: { Authorization: `Basic ${btoa(`${TWILIO_KEY_SID}:${TWILIO_KEY_SECRET}`)}` } });
+  const type = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
+  if (!response.ok || !/^image\/(jpeg|png|gif)$/.test(type)) throw new Error(`không đọc được hình (${response.status} ${type})`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length > 5 * 1024 * 1024) throw new Error('hình lớn hơn 5 MB');
+  const path = `sms/${Date.now()}-${crypto.randomUUID()}.${type.split('/')[1].replace('jpeg', 'jpg')}`;
+  const { error } = await admin.storage.from('message-media').upload(path, bytes, { contentType: type });
+  if (error) throw new Error(error.message);
+  return admin.storage.from('message-media').getPublicUrl(path).data.publicUrl;
+}
+
+async function blast(boss: string, order: { codes: string[]; content: string; error?: string }, media: string[]) {
+  const refuse = async (why: string) => { await sms(boss, `Hội Tâm Linh: Dạ tin CHƯA gửi: ${why}.\n${BLAST_HELP}`); return { refused: why }; };
+  if (order.error) return await refuse(order.error);
+  if (!order.content) return await refuse('chưa có nội dung');
+  if (order.content.length > 1400) return await refuse(`nội dung dài ${order.content.length} ký tự, tối đa 1400`);
+  if (media.length > 1) return await refuse('mỗi tin chỉ kèm được 1 hình');
+
+  const { data: groupRows } = await admin.from('member_groups').select('name');
+  const groups: string[] = [];
+  for (const code of order.codes) {
+    const name = (groupRows || []).map(row => row.name as string).find(item => plain(item) === plain(GROUP_CODES[code]));
+    if (!name) return await refuse(`không tìm thấy nhóm ${GROUP_CODES[code]} trên web`);
+    groups.push(name);
+  }
+  const label = groups.join(', ');
+
+  // The same text to the same groups within 10 minutes is a repeated send, not a new order.
+  const { data: recent } = await admin.from('message_campaigns').select('audience_filter').eq('source', 'text').eq('message', order.content)
+    .gte('created_at', new Date(Date.now() - 600_000).toISOString());
+  if ((recent || []).some(row => (row.audience_filter?.groups || []).join() === groups.join())) return await refuse('tin này vừa gửi trong 10 phút qua rồi');
+
+  const { data: members, error: memberError } = await admin.from('members').select('id,phone,tags').eq('is_active', true).eq('sms_opt_in', true).not('phone', 'is', null);
+  if (memberError) return await refuse(memberError.message);
+  // One text per phone, even for someone in several groups.
+  const seen = new Set<string>();
+  const people = (members || []).filter(member => {
+    const phone = toE164(member.phone) ?? member.phone;
+    if (!(member.tags || []).some((tag: string) => groups.includes(tag)) || seen.has(phone)) return false;
+    seen.add(phone);
+    return true;
+  });
+  if (!people.length) return await refuse(`nhóm ${label} chưa có ai nhận tin`);
+
+  let picture: string | null = null;
+  if (media[0]) {
+    try { picture = await copyPicture(media[0]); } catch (error) { return await refuse((error as Error).message); }
+  }
+  const { data: owner } = await admin.from('profiles').select('id').eq('role', 'admin').eq('is_active', true).order('created_at').limit(1).maybeSingle();
+  const { data: campaign, error } = await admin.from('message_campaigns').insert({
+    title: `${order.content.split('\n')[0].slice(0, 60)} (nhắn tin)`, message: order.content, channel: picture ? 'mms' : 'sms', media_url: picture, status: 'draft', source: 'text', created_by: owner?.id,
+    audience_filter: { mode: 'group', from: boss, groups, member_ids: people.map(member => member.id) }
+  }).select('id').single();
+  if (error) return await refuse(error.message);
+  const { error: peopleError } = await admin.from('message_recipients').insert(people.map(member => ({ campaign_id: campaign.id, member_id: member.id, destination: member.phone })));
+  if (peopleError) return await refuse(peopleError.message);
+
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/send-campaign`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-internal-key': await sha(`internal-send:${SERVICE_KEY}`) },
+    body: JSON.stringify({ campaign_id: campaign.id })
+  }).catch(() => null);
+  const result = await response?.json().catch(() => null);
+  if (!response?.ok || !result) {
+    // It may have gone out in part: never suggest sending again blindly.
+    await sms(boss, `Hội Tâm Linh: Dạ gửi tin cho ${label} bị lỗi${result?.error ? `: ${result.error}` : ''}. Xem trang Tin nhắn trên web trước khi gửi lại ạ.`);
+    return { error: result?.error ?? 'send-campaign' };
+  }
+  const missed = (result.failed ?? 0) + (result.opted_out ?? 0) + (result.skipped ?? 0);
+  await sms(boss, `Hội Tâm Linh: Dạ em đã gửi tin${picture ? ' kèm hình' : ''} cho ${result.sent ?? 0} người (${label})${missed ? `, ${missed} người không gửi được` : ''} ạ.`);
+  return { sent: result.sent, groups };
 }
 
 // --- Replies
@@ -149,20 +331,29 @@ function helperAsked(body: string, helpers: Helper[]): Helper | null {
   return null;
 }
 
-async function incoming(phoneRaw: string, body: string) {
+// The menu still being waited for: this Friday's round, or yesterday's (the meal is on Saturday).
+function openRound() {
+  const yesterday = laNow(new Date(Date.now() - 86400_000)).date;
+  return admin.from('menu_rounds').select('*').in('status', ['waiting_head', 'waiting_helper'])
+    .gte('menu_date', yesterday).order('menu_date').limit(1).maybeSingle();
+}
+
+async function incoming(phoneRaw: string, body: string, media: string[] = []) {
   const phone = toE164(phoneRaw);
   const text = String(body || '').trim();
   if (!phone || !text || STOP_WORDS.has(text.toUpperCase())) return { skipped: 'không phải tin menu' };
   const config = await settings();
   if (!config) return { skipped: 'chưa có menu_settings' };
+  if (config.command_phones.includes(phone)) {
+    const order = parseBlast(text);
+    if (order) return await background(blast(phone, order, media), { blast: order.codes });
+    if (asksForMenu(text)) return await askNow(phone, config);
+  }
   const isHead = phone === config.head_phone;
   const helper = config.helpers.find(item => item.phone === phone);
   if (!isHead && !helper) return { skipped: 'không phải số trong danh sách menu' };
 
-  // The open round: today's or yesterday's Friday that is still waiting for a menu.
-  const since = new Date(Date.now() - 36 * 3600_000).toISOString();
-  const { data: round } = await admin.from('menu_rounds').select('*').in('status', ['waiting_head', 'waiting_helper'])
-    .gte('created_at', since).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const { data: round } = await openRound();
   if (!round) {
     // The head sent this week's menu before the Friday reminder: start Friday's round now, so the
     // reminder sees it and stays quiet.
@@ -182,6 +373,8 @@ async function incoming(phoneRaw: string, body: string) {
   } else if (round.status !== 'waiting_helper' || round.asked_phone !== phone) {
     return { skipped: 'người này chưa được nhờ' };
   }
+
+  if (isChat(text)) return { skipped: 'tin trò chuyện, chưa phải menu' };
 
   // Claim the round so a second text cannot start a second image.
   const { data: claimed } = await admin.from('menu_rounds').update({ status: 'making', menu_from: isHead ? config.head_name : helper!.name, menu_text: text, updated_at: new Date().toISOString() })
@@ -353,6 +546,6 @@ Deno.serve(async req => {
     if (runtime?.waitUntil) { runtime.waitUntil(work); return ok({ making: true, date: round.menu_date }); }
     return ok(await work);
   }
-  if (payload.action === 'incoming' && internal) return ok(await incoming(payload.phone, payload.body));
+  if (payload.action === 'incoming' && internal) return ok(await incoming(payload.phone, payload.body, Array.isArray(payload.media) ? payload.media : []));
   return new Response('Bad request', { status: 400 });
 });
