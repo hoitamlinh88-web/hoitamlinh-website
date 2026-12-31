@@ -3,6 +3,7 @@
 //   { campaign_id, send_at? }                    -> send now, or schedule with Twilio (15 min – 35 days ahead)
 //   { action: "cancel", campaign_id }            -> cancel a scheduled campaign
 //   { action: "reply", phone, body }             -> send one text from the inbox
+//   { action: "media", message_id, index }        -> a picture a member sent (Twilio's own link needs its login)
 //   { action: "inbox_webhook" }                  -> URL to paste into the Twilio Messaging Service
 // The email-inbox function may also send a campaign it created (header x-internal-key).
 // Every message goes out as MMS, except to members marked sms_only (plain SMS, long texts in two messages). Failed campaign messages are retried once, 1 hour later (twilio-status).
@@ -13,7 +14,8 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Expose-Headers': 'x-media-type'
 };
 
 const json = (body: unknown, status = 200) =>
@@ -137,6 +139,20 @@ Deno.serve(async req => {
 
   if (payload.action === 'inbox_webhook') {
     return json({ url: `${SUPABASE_URL}/functions/v1/twilio-inbox?token=${await webhookToken('twilio-inbox')}` });
+  }
+
+  if (payload.action === 'media') {
+    const { data: row } = await admin.from('sms_messages').select('media_urls').eq('id', String(payload.message_id || '')).maybeSingle();
+    const url = String(row?.media_urls?.[Number(payload.index) || 0] ?? '');
+    // The Twilio login only ever goes to this account's own links.
+    if (!url.startsWith(`${TWILIO_API}/`)) return json({ error: 'Không tìm thấy hình.' }, 404);
+    const file = await fetch(url, { headers: { Authorization: TWILIO_AUTH } });
+    if (!file.ok) {
+      await file.body?.cancel();
+      return json({ error: file.status === 404 ? 'Hình này không còn trên Twilio.' : `Twilio không đưa được hình (lỗi ${file.status}).` }, file.status === 404 ? 404 : 502);
+    }
+    const type = (file.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    return new Response(file.body, { headers: { ...cors, 'Content-Type': 'application/octet-stream', 'X-Media-Type': type, 'Cache-Control': 'private, no-store' } });
   }
 
   if (payload.action === 'reply') {
