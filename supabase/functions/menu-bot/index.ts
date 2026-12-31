@@ -6,7 +6,7 @@
 //       "hỏi menu"                         text the head for Saturday's menu right away
 //       "hỏi menu thứ 5" / "... 31/12"     the same for another day (special events on weekdays)
 //       "gửi tin hv, th, tht6: nội dung"   text those member groups (GROUP_CODES), with one picture if attached
-//   { action: "replay", message_id }   (cron token) handle a stored incoming text again.
+//   { action: "replay", message_id }   (cron token) handle a stored incoming text again (no second thank-you for a picture).
 // A menu sent as a picture: the AI writes the dishes out and texts them with the picture to the first command
 // phone (round status 'checking'). "OK" makes the image; a corrected menu texted back is used instead.
 // If the head texts the menu earlier in the week (Mon–Fri, with the word "menu"), no reminder is sent that Friday.
@@ -410,7 +410,7 @@ async function openRounds(statuses = ['waiting_head', 'waiting_helper']): Promis
   return data || [];
 }
 
-async function incoming(phoneRaw: string, body: string, media: string[] = []) {
+async function incoming(phoneRaw: string, body: string, media: string[] = [], replay = false) {
   const phone = toE164(phoneRaw);
   const text = String(body || '').trim();
   if (!phone || (!text && !media.length)) return { skipped: 'không phải tin menu' };
@@ -430,7 +430,7 @@ async function incoming(phoneRaw: string, body: string, media: string[] = []) {
   const helper = config.helpers.find(item => item.phone === phone);
   if (!isHead && !helper) return { skipped: 'không phải số trong danh sách menu' };
   if (media.length) {
-    const read = await photoMenu(phone, text, media, config, isHead ? config.head_name : helper!.name, isHead);
+    const read = await photoMenu(phone, text, media, config, isHead ? config.head_name : helper!.name, isHead, replay);
     if (read) return read;
     if (!text) return { skipped: 'hình không phải menu' };
   } else {
@@ -541,7 +541,7 @@ async function sendCheck(to: string, round: Round, unsure: string[]) {
 }
 
 // A picture from the head or a helper. null = not a menu (any text with it is handled as usual).
-async function photoMenu(phone: string, text: string, media: string[], config: Settings, name: string, isHead: boolean) {
+async function photoMenu(phone: string, text: string, media: string[], config: Settings, name: string, isHead: boolean, replay: boolean) {
   const waiting = (await openRounds()).filter(item => isHead || (item.status === 'waiting_helper' && item.asked_phone === phone));
   const checking = (await openRounds(['checking'])).filter(item => item.asked_phone === phone);
   if (!isHead && !waiting.length && !checking.length) return null;
@@ -579,7 +579,7 @@ async function photoMenu(phone: string, text: string, media: string[], config: S
     .eq('id', round.id).in('status', ['waiting_head', 'waiting_helper', 'checking']).select('id');
   if (!claimed?.length) return { skipped: 'menu đang được làm' };
   const meal = mealOf(round.menu_date);
-  await sms(phone, `Hội Tâm Linh: Dạ em cảm ơn ${pronoun(name)} nhiều nha 🥰 Em nhận được hình menu ${dayLabel(meal)} ${shortDate(meal)} rồi ạ.`).catch(() => {});
+  if (!replay) await sms(phone, `Hội Tâm Linh: Dạ em cảm ơn ${pronoun(name)} nhiều nha 🥰 Em nhận được hình menu ${dayLabel(meal)} ${shortDate(meal)} rồi ạ.`).catch(() => {});
   await sendCheck(checkerOf(config), { ...round, ...fields }, reading?.unsure || []);
   return { checking: fields.menu_text, unsure: reading?.unsure };
 }
@@ -778,7 +778,7 @@ Deno.serve(async req => {
   if (payload.action === 'replay') {
     const { data: message } = await admin.from('sms_messages').select('phone,body,media_urls').eq('id', String(payload.message_id || '')).eq('direction', 'in').maybeSingle();
     if (!message) return ok({ skipped: 'không có tin này' });
-    return ok(await background(incoming(message.phone, message.body, message.media_urls || []), { replaying: true }));
+    return ok(await background(incoming(message.phone, message.body, message.media_urls || [], true), { replaying: true }));
   }
   // Make a week's image again from the menu already received and send it to the poster: { action: "remake", date: "YYYY-MM-DD" (the day before the meal) }.
   if (payload.action === 'remake') {
