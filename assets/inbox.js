@@ -37,6 +37,46 @@ async function errorMessage(error) {
   try { return (await error.context.json()).error || error.message; } catch { return error.message; }
 }
 
+// Pictures members send sit behind Twilio's login, so they come through send-campaign (admins only).
+// Each file is fetched once and kept while the page is open.
+const mediaFiles = new Map();
+const isTwilio = url => /^https:\/\/api\.twilio\.com\//.test(url);
+
+function mediaFile(id, index) {
+  const key = `${id}:${index}`;
+  if (!mediaFiles.has(key)) {
+    const loading = (async () => {
+      const { data, error, response } = await supabase.functions.invoke('send-campaign', { body: { action: 'media', message_id: id, index } });
+      if (error) throw new Error(await errorMessage(error));
+      const type = response?.headers.get('x-media-type') || '';
+      const kind = /^image\/(jpeg|png|gif|webp|heic|heif|bmp)$/.test(type) ? 'image' : /^(video|audio)\//.exec(type)?.[1] || 'file';
+      return { kind, url: URL.createObjectURL(new Blob([data], { type: kind === 'file' ? 'application/octet-stream' : type })) };
+    })();
+    mediaFiles.set(key, loading);
+    loading.catch(() => mediaFiles.delete(key));
+  }
+  return mediaFiles.get(key);
+}
+
+const mediaHtml = message => (message.media_urls || []).map((url, index) => isTwilio(url)
+  ? `<div class="bubble-media" data-media-id="${escapeHtml(message.id)}" data-media-index="${index}">Đang tải hình...</div>`
+  : `<div class="bubble-media"><a href="${escapeHtml(url)}" target="_blank" rel="noreferrer"><img src="${escapeHtml(url)}" alt="Hình đính kèm"></a></div>`).join('');
+
+async function fillMedia(slot) {
+  try {
+    const { kind, url } = await mediaFile(slot.dataset.mediaId, Number(slot.dataset.mediaIndex));
+    if (kind === 'image') slot.innerHTML = `<a href="${url}" target="_blank" title="Bấm để xem lớn"><img src="${url}" alt="Hình hội viên gửi"></a>`;
+    else if (kind === 'file') slot.innerHTML = `<a href="${url}" download="tep-dinh-kem">[Tải tệp đính kèm]</a>`;
+    else slot.innerHTML = `<${kind} src="${url}" controls></${kind}>`;
+    // A format this browser cannot draw (HEIC in Chrome) can still be saved.
+    slot.querySelector('img')?.addEventListener('error', () => { slot.innerHTML = `<a href="${url}" download="hinh-dinh-kem">[Tải hình về máy]</a>`; });
+  } catch (error) {
+    slot.innerHTML = `<span>${escapeHtml(error.message)}</span> <button type="button">Thử lại</button>`;
+    slot.querySelector('button').addEventListener('click', () => { slot.textContent = 'Đang tải hình...'; fillMedia(slot); });
+  }
+}
+
+let shownThread = '';
 async function loadInbox() {
   if (access.preview) {
     membersByPhone = new Map([['+17145550124', { id: 'm1', full_name: 'Nguyễn Văn An', sms_opt_in: true }]]);
@@ -55,7 +95,8 @@ async function loadInbox() {
     membersByPhone = new Map((memberResult.data || []).map(member => [toE164(member.phone), member]).filter(([phone]) => phone));
   }
   renderThreads();
-  if (activePhone) renderConversation();
+  // The 30-second refresh leaves an unchanged conversation alone (keeps the place someone scrolled to).
+  if (activePhone && threadState() !== shownThread) renderConversation();
   updateBadge();
 }
 
@@ -108,7 +149,10 @@ async function openThread(phone) {
   updateBadge();
 }
 
+const threadState = () => JSON.stringify([activePhone, membersByPhone.get(activePhone), messages.filter(message => message.phone === activePhone).map(({ is_read, ...message }) => message)]);
+
 function renderConversation() {
+  shownThread = threadState();
   const box = document.querySelector('#conversation');
   const draft = document.querySelector('#reply-body')?.value || '';
   const member = membersByPhone.get(activePhone);
@@ -116,8 +160,8 @@ function renderConversation() {
   const status = member ? (member.sms_opt_in ? '<span class="inbox-status is-active">Active</span>' : '<span class="inbox-status is-inactive">Inactive</span>') : '';
   box.innerHTML = `<header class="conversation-head"><button type="button" class="inbox-back" id="inbox-back" aria-label="Quay lại danh sách">‹</button><div><strong>${escapeHtml(threadName(activePhone))}</strong> ${status}<small>${escapeHtml(prettyPhone(activePhone))}</small></div></header>
     <div class="conversation-body" id="conversation-body">${thread.map(message => `<div class="bubble ${message.direction === 'out' ? 'bubble-out' : 'bubble-in'}">
-        ${(message.media_urls || []).map(url => `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">[Xem hình đính kèm]</a>`).join('')}
-        <p>${escapeHtml(message.body)}</p>
+        ${mediaHtml(message)}
+        ${message.body ? `<p>${escapeHtml(message.body)}</p>` : ''}
         <small>${formatTime(message.created_at)}${message.direction === 'out' && message.status ? ` · ${escapeHtml(message.status)}` : ''}</small>
       </div>`).join('')}</div>
     <form class="reply-form" id="reply-form">
@@ -126,6 +170,11 @@ function renderConversation() {
     </form>`;
   const body = document.querySelector('#conversation-body');
   body.scrollTop = body.scrollHeight;
+  // Pictures arrive after the text: stay at the newest message unless the reader has scrolled up.
+  let atEnd = true;
+  body.addEventListener('scroll', () => { atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60; });
+  body.addEventListener('load', () => { if (atEnd) body.scrollTop = body.scrollHeight; }, true);
+  body.querySelectorAll('[data-media-id]').forEach(fillMedia);
   if (draft && !document.querySelector('#reply-body').disabled) document.querySelector('#reply-body').value = draft;
   document.querySelector('#reply-form').addEventListener('submit', sendReply);
   document.querySelector('#inbox-back').addEventListener('click', () => document.querySelector('.inbox-layout').classList.remove('has-thread'));
