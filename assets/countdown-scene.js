@@ -1,10 +1,11 @@
 // Background of countdown-2027.html: a city by the water on New Year's Eve, with fireworks over it.
 // While counting only a small one now and then at the side; the whole sky once `celebrate()` is called.
 // Everything is drawn here, so the page needs no pictures.
-export function startScene(canvas) {
-  const ctx = canvas.getContext('2d', { alpha: false });
+// With `overPicture` the page brings its own background: only the gold dust is drawn, and fireworks from midnight on.
+export function startScene(canvas, { overPicture = false } = {}) {
+  const ctx = canvas.getContext('2d', { alpha: overPicture });
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const PALETTES = [
+  const PALETTES = overPicture ? [['#ffc653', '#fff0c0'], ['#ffab2e', '#ffe2a0'], ['#ffe08a', '#ffffff'], ['#ff9eb5', '#fff0f3']] : [
     ['#ffc653', '#fff0c0'], ['#ffab2e', '#ffe2a0'], ['#ff4d6d', '#ffd0c8'],
     ['#3fa9ff', '#dcf1ff'], ['#b06bff', '#f0deff'], ['#2fe0c0', '#dcfff6']
   ];
@@ -98,10 +99,12 @@ export function startScene(canvas) {
     // Enough for a big TV and still smooth on an old laptop.
     const ratio = Math.min(devicePixelRatio || 1, 1600 / innerWidth);
     W = canvas.width = Math.max(1, Math.round(innerWidth * ratio)); H = canvas.height = Math.max(1, Math.round(innerHeight * ratio));
-    unit = Math.max(0.55 * ratio, H / 900); ground = Math.round(H * HORIZON);
-    sky = layer(W, ground, paintSky);
-    city = layer(W, ground, paintCity);
-    mirror = layer(W / 3, (H - ground), () => {});
+    unit = Math.max(0.55 * ratio, H / 900); ground = overPicture ? H : Math.round(H * HORIZON);
+    if (!overPicture) {
+      sky = layer(W, ground, paintSky);
+      city = layer(W, ground, paintCity);
+      mirror = layer(W / 3, (H - ground), () => {});
+    }
     dust = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), r: between(1, 4.5), speed: between(0.006, 0.02), sway: between(0, TAU), glow: between(0.12, 0.5) }));
     shells = [];
   }
@@ -139,7 +142,7 @@ export function startScene(canvas) {
     const bright = Math.min(1, left * 1.5);
     const light = ctx.createRadialGradient(shell.x, shell.y, 0, shell.x, shell.y, shell.power * 1.5);
     light.addColorStop(0, shell.color); light.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha = 0.55 * Math.exp(-t * 1.7) + 0.1 * left; ctx.fillStyle = light;
+    ctx.globalAlpha = (0.55 * Math.exp(-t * 1.7) + 0.1 * left) * (overPicture ? 0.4 : 1); ctx.fillStyle = light;
     ctx.fillRect(shell.x - shell.power * 1.5, shell.y - shell.power * 1.5, shell.power * 3, Math.min(shell.power * 3, ground - shell.y + shell.power * 1.5));
     // Each spark is one small picture (a fading tail with a bright head) turned along its path:
     // far lighter for the computer than drawing hundreds of lines.
@@ -190,26 +193,25 @@ export function startScene(canvas) {
   function frame(ms) {
     const now = ms / 1000;
     nextAt ??= now + 4;
-    if (now > nextAt && shells.length < (party ? 13 : 1)) {
+    if (now > nextAt && (party || !overPicture) && shells.length < (party ? 13 : 1)) {
       side = !side;
       launch(now, side);
       if (party && Math.random() < 0.35) launch(now + 0.25, side);
       nextAt = now + (party ? between(0.18, 0.5) : between(12, 20));
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    ctx.drawImage(sky, 0, 0);
+    if (overPicture) ctx.clearRect(0, 0, W, H); else ctx.drawImage(sky, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
     shells = shells.filter(shell => drawShell(shell, now));
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    ctx.drawImage(city, 0, 0);
-    drawWater(now);
+    if (!overPicture) { ctx.drawImage(city, 0, 0); drawWater(now); }
     drawDust(now);
     if (!calm) requestAnimationFrame(frame);
   }
   resize();
   addEventListener('resize', () => { resize(); if (calm) still(); });
   // Without motion: one picture with a few open fireworks.
-  function still() { [0, 1, 0].forEach((at, n) => { launch(-2.1 - n * 0.2, at); }); nextAt = Infinity; frame(0); }
+  function still() { if (!overPicture) [0, 1, 0].forEach((at, n) => { launch(-2.1 - n * 0.2, at); }); nextAt = Infinity; frame(0); }
   if (calm) still(); else requestAnimationFrame(frame);
   return { celebrate() {
     if (party) return;
