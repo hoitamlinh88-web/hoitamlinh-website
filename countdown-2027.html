@@ -3,187 +3,114 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Countdown 2027 - Hội Tâm Linh</title>
-  <meta name="description" content="Đếm ngược đến Giao Thừa 2027 cùng Hội Tâm Linh.">
+  <title>Countdown Tết Nguyên Đán 2027 - Hội Tâm Linh</title>
+  <meta name="description" content="Đếm ngược đến Giao Thừa Tết Đinh Mùi 2027 cùng Hội Tâm Linh.">
+  <link rel="preload" as="image" href="assets/countdown-tet-2027.jpg">
   <style>
-    /* Full-screen countdown to midnight, January 1, 2027, California time. Made to show on a TV or projector. */
+    /* Full-screen countdown to Tết Đinh Mùi: midnight, February 6, 2027, California time. Made to show on a TV or projector. */
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; }
     body {
-      min-height: 100vh; overflow: hidden; color: #fdf6e3;
+      min-height: 100vh; overflow: hidden; color: #fff6e0; background: #6d0002;
       font-family: "Times New Roman", Times, "Noto Serif", serif; /* Georgia has no ầ, ệ, ạ on many machines */
-      background: #070b1e;
       display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
     }
+    .backdrop { position: fixed; inset: 0; background: url("assets/countdown-tet-2027.jpg") center / cover no-repeat; }
+    .backdrop i { display: none; }
+    /* Narrower than a TV: the four corners of the picture are placed apart, so the goats, lanterns and flowers are never cut off. */
+    @media (max-aspect-ratio: 17/10) {
+      .backdrop { background: radial-gradient(ellipse at 50% 45%, #730003, #620002 60%, #4d0002); --w: min(150vw, max(100vw, 130vh)); --h: calc(var(--w) * .5625); }
+      .backdrop i { display: block; position: absolute; width: 51vw; background: url("assets/countdown-tet-2027.jpg") no-repeat; background-size: var(--w) var(--h); --side: 90deg; --up: 180deg;
+        -webkit-mask: linear-gradient(var(--side), #000 78%, transparent), linear-gradient(var(--up), #000 90%, transparent); -webkit-mask-composite: source-in;
+        mask: linear-gradient(var(--side), #000 78%, transparent), linear-gradient(var(--up), #000 90%, transparent); mask-composite: intersect; }
+      .backdrop i:nth-child(-n+2) { top: 0; height: calc(var(--h) * .58); }
+      .backdrop i:nth-child(n+3) { bottom: 0; height: calc(var(--h) * .47); --up: 0deg; }
+      .backdrop i:nth-child(odd) { left: 0; background-position: 0 0; }
+      .backdrop i:nth-child(even) { right: 0; background-position: 100% 0; --side: 270deg; }
+      .backdrop i:nth-child(3) { background-position: 0 100%; }
+      .backdrop i:nth-child(4) { background-position: 100% 100%; }
+    }
     #scene { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-    /* keeps the words easy to read over the fireworks */
-    #shade { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse 52% 62% at 50% 48%, rgba(6, 10, 44, .58) 0%, rgba(6, 10, 44, .36) 55%, rgba(6, 10, 44, 0) 100%); }
-    .stage { position: relative; z-index: 1; padding: 3vh 4vw; width: 100%; }
-    .logo { width: clamp(70px, 11vh, 130px); height: auto; border-radius: 50%; box-shadow: 0 0 40px rgba(240, 196, 92, .35); }
-    .org { margin: 1.6vh 0 0; font-size: clamp(16px, 2.6vh, 26px); letter-spacing: .3em; text-transform: uppercase; color: #f0c45c; }
-    h1 { margin: 1vh 0 0; font-weight: normal; font-size: clamp(28px, 6.5vh, 72px); line-height: 1.1; }
-    .sub { margin: 1.2vh 0 4vh; font-size: clamp(15px, 2.6vh, 28px); color: #d8cfe8; font-style: italic; }
-    .clock { display: flex; justify-content: center; gap: clamp(10px, 2.5vw, 40px); }
-    .unit { min-width: clamp(70px, 17vw, 230px); padding: 2.5vh 1vw 2vh; border: 1px solid rgba(240, 196, 92, .45); border-radius: 18px; background: rgba(9, 14, 54, .6); box-shadow: 0 14px 40px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 236, 190, .22); }
-    .num { display: block; font-family: "Segoe UI", Arial, sans-serif; font-weight: 300; font-variant-numeric: tabular-nums; font-size: clamp(40px, 15vh, 190px); line-height: 1; color: #fff; text-shadow: 0 0 25px rgba(240, 196, 92, .55); }
-    .label { display: block; margin-top: 1.2vh; font-size: clamp(12px, 2.2vh, 24px); letter-spacing: .2em; text-transform: uppercase; color: #f0c45c; }
-    .final { display: none; font-family: "Segoe UI", Arial, sans-serif; font-weight: 700; font-size: clamp(120px, 55vh, 600px); line-height: 1; color: #fff; text-shadow: 0 0 60px #f0c45c, 0 0 120px rgba(240, 196, 92, .6); }
+    .stage { position: relative; z-index: 1; width: 100%; padding: 2vh 4vw 9vh; }
+    .logo { width: clamp(64px, 11vh, 170px); height: auto; border-radius: 50%; box-shadow: 0 0 40px rgba(255, 205, 110, .45); }
+    .org { margin: 1.3vh 0 0; font-size: clamp(14px, 2.5vh, 40px); letter-spacing: .3em; text-indent: .3em; text-transform: uppercase; color: #f8d488; }
+    .gold { background: linear-gradient(180deg, #fffbe2 12%, #ffdf8a 48%, #e9a93a 88%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 3px 8px rgba(50, 0, 0, .7)); }
+    h1 { margin: .4vh 0 0; padding: .06em 0; font-weight: bold; font-size: clamp(32px, min(9vh, 6.4vw), 150px); line-height: 1.2; }
+    .sub { margin: .4vh 0 3.4vh; font-size: clamp(16px, 3.1vh, 50px); color: #ffe9bd; font-style: italic; text-shadow: 0 2px 8px rgba(50, 0, 0, .8); }
+    .clock { display: flex; justify-content: center; gap: 1.6vw; }
+    .unit { width: 14.2vw; padding: 2.4vh .6vw 1.9vh; border: 1px solid rgba(255, 214, 130, .7); border-radius: 18px; background: linear-gradient(180deg, rgba(120, 6, 8, .82), rgba(66, 0, 3, .86)); box-shadow: 0 14px 36px rgba(30, 0, 0, .5), inset 0 0 0 5px rgba(60, 0, 2, .35), inset 0 0 0 6px rgba(255, 214, 130, .28); }
+    .num { display: block; font-family: "Segoe UI", Arial, sans-serif; font-weight: 400; font-variant-numeric: tabular-nums; font-size: clamp(40px, min(15vh, 8.4vw), 260px); line-height: 1; color: #fff; text-shadow: 0 0 24px rgba(255, 200, 90, .55); }
+    .label { display: block; margin-top: 1.1vh; font-size: clamp(13px, 2.5vh, 40px); letter-spacing: .2em; text-indent: .2em; text-transform: uppercase; color: #ffd98a; }
+    .when { margin: 3.2vh 0 0; font-size: clamp(14px, 2.3vh, 36px); line-height: 1.4; color: #ffe9bd; text-shadow: 0 2px 8px rgba(50, 0, 0, .8); }
+    .final { display: none; font-family: "Segoe UI", Arial, sans-serif; font-weight: 700; font-size: clamp(120px, 50vh, 900px); line-height: 1; color: #fff; text-shadow: 0 0 60px #ffc653, 0 0 120px rgba(255, 198, 83, .6); }
     .final.pop { animation: pop .9s ease-out; }
     @keyframes pop { from { transform: scale(1.6); opacity: .2; } to { transform: scale(1); opacity: 1; } }
     .happy { display: none; }
-    .happy h2 { margin: 0; font-weight: normal; font-size: clamp(40px, 11vh, 130px); line-height: 1.1; color: #fff; text-shadow: 0 0 40px #f0c45c; }
-    .happy .year { display: block; margin-top: 2vh; font-family: "Segoe UI", Arial, sans-serif; font-weight: 700; font-size: clamp(70px, 22vh, 260px); line-height: 1; background: linear-gradient(180deg, #fff6d5, #f0c45c 55%, #c88f1f); -webkit-background-clip: text; background-clip: text; color: transparent; }
-    .happy p { margin: 3vh 0 0; font-size: clamp(16px, 3vh, 32px); color: #fff; font-style: italic; text-shadow: 0 0 6px rgba(8, 8, 36, .95), 0 2px 18px rgba(8, 8, 36, .95); }
-    body.last10 .clock, body.last10 .sub, body.done .clock, body.done .sub, body.done h1 { display: none; }
-    body.last10 .final { display: block; }
-    body.done .happy { display: block; }
-    .when { margin-top: 4vh; font-size: clamp(12px, 1.9vh, 20px); color: #e3dcf0; text-shadow: 0 1px 8px rgba(4, 6, 18, .9); }
+    .happy h2 { margin: 1vh 0 0; padding: .06em 0; font-weight: bold; font-size: clamp(38px, min(13.5vh, 7.4vw), 240px); line-height: 1.2; }
+    .happy .year { margin: 1vh 0 0; font-size: clamp(24px, min(7vh, 5vw), 120px); color: #fff; text-shadow: 0 0 30px rgba(255, 198, 83, .8), 0 3px 10px rgba(50, 0, 0, .8); }
+    .happy .wish { max-width: 60vw; text-wrap: balance; margin: 3vh auto 0; font-size: clamp(17px, 3.4vh, 56px); line-height: 1.45; font-style: italic; text-shadow: 0 0 6px rgba(50, 0, 0, .95), 0 2px 16px rgba(50, 0, 0, .95); }
+    body.last10 .clock, body.last10 .sub, body.last10 .when, body.done .clock, body.done .sub, body.done .when, body.done h1 { display: none; }
+    body.last10 .final, body.done .happy { display: block; }
     .tools { position: fixed; z-index: 2; right: 16px; bottom: 14px; display: flex; gap: 10px; transition: opacity .4s; }
-    .tools a, .tools button { font: 14px "Segoe UI", Arial, sans-serif; color: #fdf6e3; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; padding: 8px 16px; text-decoration: none; cursor: pointer; }
-    .tools a:hover, .tools button:hover { background: rgba(255, 255, 255, .2); }
+    .tools a, .tools button { font: 14px "Segoe UI", Arial, sans-serif; color: #fff6e0; background: rgba(60, 0, 2, .7); border: 1px solid rgba(255, 220, 150, .45); border-radius: 999px; padding: 8px 16px; text-decoration: none; cursor: pointer; }
+    .tools a:hover, .tools button:hover { background: rgba(110, 6, 8, .9); }
     body.idle .tools { opacity: 0; }
     body.idle { cursor: none; }
-    /* What is going on now and what comes next, on December 31 */
-    .steps { display: flex; justify-content: center; align-items: stretch; flex-wrap: wrap; gap: 1.6vh 2vw; }
-    .steps:empty { display: none; }
-    .step { padding: 1.6vh 2vw; border-radius: 16px; border: 1px solid rgba(240, 196, 92, .4); background: rgba(9, 14, 54, .72); text-align: center; }
-    .step.now { border-color: #f0c45c; box-shadow: 0 0 30px rgba(240, 196, 92, .28); }
-    .step b { display: block; font-weight: normal; font-size: clamp(12px, 1.9vh, 22px); letter-spacing: .12em; text-transform: uppercase; color: #f0c45c; }
-    .step.now b::before { content: ""; display: inline-block; width: .6em; height: .6em; margin-right: .6em; border-radius: 50%; background: #7ee2a0; box-shadow: 0 0 10px #7ee2a0; }
-    .step span { display: block; margin-top: .6vh; font-size: clamp(16px, 2.9vh, 34px); line-height: 1.3; color: #fff; }
-    .step time { color: #ffdf8f; white-space: nowrap; }
-    .stage .steps { display: grid; width: fit-content; max-width: 100%; margin: 3.4vh auto 0; }
-    .stage .steps:empty { display: none; }
-    .stage { transition: opacity 1s ease; }
-    body.ceremony .stage { opacity: 0; }
-    body.last10 .stage .steps, body.done .stage .steps { display: none; }
-    body.today .sub { margin-bottom: 3vh; }
-    body.today .when { margin-top: 2.6vh; }
-
-    /* The ceremony screen, taking turns with the countdown */
-    #ceremony {
-      position: fixed; inset: 0; z-index: 1; overflow: hidden; padding: 3vh 4vw;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      background: radial-gradient(ellipse 75% 85% at 50% 45%, #07403f 0%, #032b2d 50%, #011a1d 100%);
-      opacity: 0; visibility: hidden; transition: opacity 1.2s ease, visibility 0s 1.2s;
-    }
-    body.ceremony #ceremony { opacity: 1; visibility: visible; transition: opacity 1.2s ease, visibility 0s; }
-    /* Two parts of the poster: the clock at the right, its fireworks again at the left. */
-    .art { position: absolute; background: url("assets/countdown-2027-dong-ho.jpg") no-repeat; mix-blend-mode: lighten; }
-    .art.clockface {
-      right: 0; bottom: 0; height: 77vh; aspect-ratio: 672 / 941; background-size: 100% 100%;
-      -webkit-mask: linear-gradient(90deg, transparent 13%, #000 42%) no-repeat, linear-gradient(180deg, transparent, #000 22%) no-repeat;
-      mask: linear-gradient(90deg, transparent 13%, #000 42%) no-repeat, linear-gradient(180deg, transparent, #000 22%) no-repeat;
-      -webkit-mask-composite: source-in; mask-composite: intersect;
-    }
-    .art.sparks {
-      left: 2vw; top: 0; height: 34vh; aspect-ratio: 300 / 250; transform: scaleX(-1); background-size: 224% 376.4%; background-position: 14.5% 0;
-      -webkit-mask: radial-gradient(ellipse 46% 45% at 54% 44%, #000 30%, transparent 100%) no-repeat; mask: radial-gradient(ellipse 46% 45% at 54% 44%, #000 30%, transparent 100%) no-repeat;
-    }
-    .ceremony-text { position: relative; width: 100%; }
-    /* The countdown, small, in the corner of the ceremony screen */
-    .mini { position: absolute; left: 2.4vw; bottom: 4vh; padding: 1.5vh 1.3vw; border: 1px solid rgba(246, 210, 124, .5); border-radius: 14px; background: rgba(1, 26, 29, .78); }
-    .mini p { margin: 0 0 .9vh; font-size: clamp(11px, 1.7vh, 22px); letter-spacing: .1em; text-transform: uppercase; color: #f6d27c; }
-    .mini div { display: flex; justify-content: center; gap: clamp(10px, 1vw, 22px); }
-    .mini span { font-size: clamp(10px, 1.5vh, 19px); color: #d9e6e2; }
-    .mini b { display: block; font-family: "Segoe UI", Arial, sans-serif; font-weight: 400; font-variant-numeric: tabular-nums; font-size: clamp(22px, 4.2vh, 56px); line-height: 1.1; color: #fff; }
-    #ceremony .logo { width: clamp(80px, 15vh, 190px); }
-    #ceremony h2 { margin: 1.2vh 0 0; font-weight: bold; font-size: clamp(26px, 7vh, 92px); line-height: 1.14; color: #fff; text-shadow: 0 3px 18px rgba(0, 0, 0, .55); }
-    .date { margin: 1.2vh 0 0; font-size: clamp(17px, 3.5vh, 44px); color: #f6d27c; }
-    .schedule { display: inline-grid; grid-template-columns: auto auto; gap: 1.35vh 0; margin: 3.2vh auto 0; text-align: left; font-size: clamp(14px, 2.9vh, 38px); line-height: 1.25; }
-    .schedule dt { padding-right: 1.6vw; color: #ffdf8f; font-weight: bold; white-space: nowrap; }
-    .schedule dd { margin: 0; padding-left: 1.6vw; border-left: 1px solid rgba(246, 210, 124, .6); color: #fff; }
-    body.today .schedule { display: none; }
-    #ceremony .steps { flex-direction: column; align-items: center; margin-top: 4vh; }
-    #ceremony .step { width: min(92vw, 94vh); padding: 1.8vh 2vh; background: rgba(1, 26, 29, .78); }
-    #ceremony .step b { font-size: clamp(14px, 2.5vh, 32px); }
-    #ceremony .step span { font-size: clamp(17px, 3.8vh, 50px); }
-    #ceremony .step time { display: block; } #ceremony .step i { display: none; }
-    .step i { font-style: normal; }
-    @media (max-aspect-ratio: 33/20) { .mini { position: relative; left: auto; bottom: auto; margin-top: 2.4vh; padding: 1vh 2vw; } .mini p { display: none; } }
-    @media (max-aspect-ratio: 4/3) { .art.clockface { opacity: .3; } .art.sparks { opacity: .5; } }
-    @media (max-width: 600px) {
-      .step { width: 100%; padding: 10px 14px; }
-      .step b, #ceremony .step b { font-size: 12px; letter-spacing: .06em; }
-      .step span { font-size: 16px; }
-      body.today .stage { padding: 10px 14px; }
-      body.today .stage .logo { width: 56px; } body.today h1 { font-size: 26px; } body.today .stage .sub { font-size: 14px; margin-bottom: 14px; }
-      body.today .unit { padding: 10px 4px 8px; } body.today .num { font-size: 40px; } body.today .stage .steps { margin-top: 14px; }
-      #ceremony .logo { width: 72px; } #ceremony .org { display: none; }
-      .mini { margin-top: 14px; padding: 7px 14px; }
-      #ceremony h2 { font-size: 6.4vw; } .date { font-size: 4.4vw; }
-      .schedule { font-size: 15px; gap: 12px 0; } .schedule dt { padding-right: 10px; font-size: 12.5px; line-height: 1.5; } .schedule dd { padding-left: 10px; }
-      .clock { flex-wrap: wrap; }
-      .unit { min-width: 40vw; }
+    @media (max-width: 700px) and (orientation: portrait) {
+      .stage { padding: 0 5vw 13vh; }
+      .logo { width: 72px; }
+      h1 { font-size: 9vw; } .sub { font-size: 4.4vw; margin-bottom: 2.4vh; } .when { font-size: 3.6vw; margin-top: 2vh; }
+      .clock { display: grid; grid-template-columns: repeat(2, 36vw); gap: 12px; }
+      .unit { width: auto; padding: 14px 6px 12px; }
       .num { font-size: 15vw; }
+      .happy h2 { font-size: 9vw; white-space: nowrap; } .happy .year { font-size: 7vw; } .happy .wish { max-width: 84vw; }
     }
   </style>
 </head>
 <body>
+  <div class="backdrop" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <canvas id="scene" aria-hidden="true"></canvas>
-  <div id="shade" aria-hidden="true"></div>
   <main class="stage">
     <img class="logo" src="assets/logo-hoi-tam-linh.png" alt="Hội Tâm Linh">
     <p class="org">Hội Tâm Linh</p>
-    <h1>New Year Countdown 2027</h1>
-    <p class="sub">Đếm ngược đến Giao Thừa · Chào đón năm mới 2027</p>
+    <h1 class="gold">Tết Nguyên Đán 2027</h1>
+    <p class="sub">Đếm ngược đến Giao Thừa · Xuân Đinh Mùi</p>
     <div class="clock" role="timer" aria-live="off">
       <div class="unit"><span class="num" id="days">--</span><span class="label">Ngày</span></div>
       <div class="unit"><span class="num" id="hours">--</span><span class="label">Giờ</span></div>
       <div class="unit"><span class="num" id="minutes">--</span><span class="label">Phút</span></div>
       <div class="unit"><span class="num" id="seconds">--</span><span class="label">Giây</span></div>
     </div>
+    <p class="when">Giao Thừa: 12 giờ khuya Thứ Sáu, 5/2/2027, giờ California<br>Mùng 1 Tết: Thứ Bảy, 6/2/2027</p>
     <div class="final" id="final" aria-live="assertive"></div>
     <div class="happy">
-      <h2>Chúc Mừng Năm Mới</h2>
-      <span class="year">2027</span>
-      <p>Kính chúc toàn thể hội viên và quan khách một năm mới bình an, an lạc và vạn sự hanh thông.</p>
+      <h2 class="gold">Chúc Mừng Năm Mới</h2>
+      <p class="year">Xuân Đinh Mùi 2027</p>
+      <p class="wish">Kính chúc toàn thể hội viên và quan khách một năm mới bình an, an lạc và vạn sự hanh thông.</p>
     </div>
-    <div class="steps" data-steps></div>
-    <p class="when">Giao Thừa: 12 giờ khuya ngày 31/12/2026, giờ California</p>
   </main>
-  <section id="ceremony" aria-label="Lễ Cúng Tổ Ngành Y – Nha – Dược">
-    <div class="art sparks" aria-hidden="true"></div>
-    <div class="art clockface" aria-hidden="true"></div>
-    <div class="ceremony-text">
-      <img class="logo" src="assets/logo-hoi-tam-linh.png" alt="">
-      <p class="org">Hội Tâm Linh</p>
-      <h2>LỄ CÚNG TỔ<br>NGÀNH Y – NHA – DƯỢC</h2>
-      <p class="date">Thứ Năm, ngày 31 tháng 12 năm 2026</p>
-      <dl class="schedule" id="schedule"></dl>
-      <div class="steps" data-steps></div>
-    </div>
-    <div class="mini" aria-hidden="true">
-      <p>Đếm ngược Giao Thừa</p>
-      <div><span><b data-copy="days"></b>ngày</span><span><b data-copy="hours"></b>giờ</span><span><b data-copy="minutes"></b>phút</span><span><b data-copy="seconds"></b>giây</span></div>
-    </div>
-  </section>
   <div class="tools">
     <a href="index.html">← Trang chủ</a>
     <button type="button" id="fullscreen">Toàn màn hình</button>
   </div>
   <script type="module">
-    // The clock must keep counting even if the background cannot load.
+    // The clock must keep counting even if the gold dust and fireworks cannot load.
     let scene = null;
-    import('./assets/countdown-scene.js?v=20261225b')
-      .then(({ startScene }) => { scene = startScene($('scene')); if (celebrating) scene.celebrate(); })
-      .catch(error => console.warn('background', error));
-    // Midnight in California: Jan 1, 2027 00:00 PST (UTC-8). Add ?test=15 to the address to try the last seconds.
-    // Add ?gio=18:05 to see the page as it will be at that time on December 31.
-    const params = new URLSearchParams(location.search);
-    const testSeconds = Number(params.get('test'));
-    const pretend = /^\d\d:\d\d(:\d\d)?$/.test(params.get('gio') || '') ? Date.parse(`2026-12-31T${params.get('gio').padEnd(8, ':00')}-08:00`) - Date.now() : 0;
-    const now = () => Date.now() + pretend;
-    const target = testSeconds > 0 ? now() + testSeconds * 1000 : Date.parse('2027-01-01T00:00:00-08:00');
+    import('./assets/countdown-scene.js?v=20270101a')
+      .then(({ startScene }) => { scene = startScene($('scene'), { overPicture: true }); if (celebrating) scene.celebrate(); })
+      .catch(error => console.warn('scene', error));
+    // Midnight in California: Feb 6, 2027 00:00 PST (UTC-8). Add ?test=15 to the address to try the last seconds.
+    const testSeconds = Number(new URLSearchParams(location.search).get('test'));
+    const target = testSeconds > 0 ? Date.now() + testSeconds * 1000 : Date.parse('2027-02-06T00:00:00-08:00');
     const $ = id => document.getElementById(id);
     const pad = n => String(n).padStart(2, '0');
     let lastShown = null;
     let celebrating = false;
 
     function tick() {
-      const left = target - now();
+      const left = target - Date.now();
       if (left <= 0) {
-        if (!celebrating) { celebrating = true; document.body.classList.remove('last10'); document.body.classList.add('done'); scene?.celebrate(); }
+        if (!celebrating) { celebrating = true; document.body.classList.remove('last10'); $('final').textContent = ''; document.body.classList.add('done'); scene?.celebrate(); }
         return;
       }
       const total = Math.ceil(left / 1000);
@@ -201,35 +128,9 @@
       $('hours').textContent = pad(Math.floor(total % 86400 / 3600));
       $('minutes').textContent = pad(Math.floor(total % 3600 / 60));
       $('seconds').textContent = pad(total % 60);
-      document.querySelectorAll('[data-copy]').forEach(copy => { copy.textContent = $(copy.dataset.copy).textContent; });
     }
     tick();
     setInterval(tick, 200);
-
-    // The ceremony screen and the program of the evening. If this part cannot load, the countdown stays on.
-    import('./assets/countdown-program.js?v=20261229a').then(({ PROGRAM, programAt, showsCeremony, waitText }) => {
-      const make = (tag, text, className) => { const element = document.createElement(tag); element.textContent = text; if (className) element.className = className; return element; };
-      PROGRAM.forEach(step => $('schedule').append(make('dt', step.time), make('dd', step.title)));
-      const box = (label, step, className) => {
-        const element = make('div', '', `step ${className}`), line = make('span', '');
-        line.append(make('time', step.time), make('i', ' · '), step.title);
-        element.append(make('b', label), line);
-        return element;
-      };
-      let shown = '';
-      function show() {
-        const time = now(), { today, current, next } = programAt(time);
-        document.body.classList.toggle('today', today && !(testSeconds > 0));
-        document.body.classList.toggle('ceremony', !(testSeconds > 0) && showsCeremony(time));
-        const nextLabel = today ? `${current ? 'Chuẩn bị tiếp theo' : 'Tiếp theo'} · ${waitText(next.start - time)}` : '';
-        if (testSeconds > 0 || shown === nextLabel + current?.time) return;
-        shown = nextLabel + current?.time;
-        document.querySelectorAll('[data-steps]').forEach(place => place.replaceChildren(
-          ...(current ? [box('Đang diễn ra', current, 'now')] : []), ...(next ? [box(nextLabel, next, 'next')] : [])));
-      }
-      show();
-      setInterval(show, 500);
-    }).catch(error => console.warn('program', error));
 
     // Full screen, and hide the buttons and mouse after 3 seconds without movement.
     $('fullscreen').addEventListener('click', () => {
